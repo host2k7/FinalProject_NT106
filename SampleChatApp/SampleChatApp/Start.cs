@@ -1,3 +1,4 @@
+using ChatProtocol;
 using System.Drawing;
 using System.Net.Sockets;
 using System.Text;
@@ -157,11 +158,63 @@ namespace SampleChatApp
         }
     }
 
-    // Chỉnh sửa địa chỉ IP máy ảo VM tại đây
+    // IP server: đặt biến môi trường CHATAPP_HOST (vd IP public của máy ảo), mặc định chạy local.
     internal static class ServerApi
     {
-        internal const string Host = "IP public của máy ảo";
+        internal static readonly string Host =
+            Environment.GetEnvironmentVariable("CHATAPP_HOST") is { Length: > 0 } h ? h : "127.0.0.1";
         internal const int Port = 9999;
+
+        // Kết nối riêng: header FILE_UP -> chờ READY -> gửi byte thô -> trả dòng kết quả của server.
+        internal static string UploadFile(CredentialsPayload creds, int conversationId, string path, IProgress<long>? progress)
+        {
+            var info = new FileInfo(path);
+            using var client = new TcpClient();
+            client.Connect(Host, Port);
+            using NetworkStream stream = client.GetStream();
+
+            WriteRawLine(stream, "FILE_UP|" + EncodePayload(new FileUploadPayload
+            {
+                Email = creds.Email,
+                Password = creds.Password,
+                ConversationId = conversationId,
+                FileName = info.Name,
+                Size = info.Length
+            }));
+            string ready = FileFraming.ReadHeaderLine(stream) ?? "ERR|NO_RESPONSE";
+            if (ready != "READY") return ready;
+
+            using (var fs = info.OpenRead())
+                FileFraming.CopyExactly(fs, stream, info.Length, n => progress?.Report(n));
+            return FileFraming.ReadHeaderLine(stream) ?? "ERR|NO_RESPONSE";
+        }
+
+        // FILE_GET -> OK|<size> + byte thô. Lỗi server -> InvalidOperationException(dòng lỗi).
+        internal static long DownloadFile(CredentialsPayload creds, string fileId, Stream destination)
+        {
+            using var client = new TcpClient();
+            client.Connect(Host, Port);
+            using NetworkStream stream = client.GetStream();
+
+            WriteRawLine(stream, "FILE_GET|" + EncodePayload(new FileDownloadPayload
+            {
+                Email = creds.Email,
+                Password = creds.Password,
+                FileId = fileId
+            }));
+            string header = FileFraming.ReadHeaderLine(stream) ?? "ERR|NO_RESPONSE";
+            if (!header.StartsWith("OK|", StringComparison.Ordinal) || !long.TryParse(header.AsSpan(3), out long size))
+                throw new InvalidOperationException(header);
+
+            FileFraming.CopyExactly(stream, destination, size);
+            return size;
+        }
+
+        private static void WriteRawLine(Stream stream, string line)
+        {
+            byte[] bytes = Encoding.UTF8.GetBytes(line + "\n");
+            stream.Write(bytes, 0, bytes.Length);
+        }
 
         internal static string EncodePayload(object value) =>
             Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(value, value.GetType()));
@@ -193,6 +246,18 @@ namespace SampleChatApp
     {
         public string Email { get; set; } = "";
         public string Password { get; set; } = "";
+    }
+
+    internal sealed class FileUploadPayload : CredentialsPayload
+    {
+        public int ConversationId { get; set; }
+        public string FileName { get; set; } = "";
+        public long Size { get; set; }
+    }
+
+    internal sealed class FileDownloadPayload : CredentialsPayload
+    {
+        public string FileId { get; set; } = "";
     }
 
     internal sealed class RegistrationPayload : CredentialsPayload

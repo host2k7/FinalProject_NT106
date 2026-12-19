@@ -4,7 +4,7 @@ namespace ChatProtocol
 {
     // Dùng chung cho Server và SampleChatApp (client link file này).
     // Dòng header đọc từng byte thẳng từ stream: StreamReader sẽ đọc lố sang phần byte thô của file.
-    public static class FileFraming
+    internal static class FileFraming
     {
         public const long MaxFileSize = 50L * 1024 * 1024;
 

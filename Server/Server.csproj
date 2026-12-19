@@ -25,6 +25,7 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Data.SqlClient" Version="7.1.1" />
+    <InternalsVisibleTo Include="Server.Tests" />
   </ItemGroup>
 
 </Project>

@@ -25,6 +25,11 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Data.SqlClient" Version="7.1.1" />
+    <InternalsVisibleTo Include="SampleChatApp.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\Server\FileFraming.cs" Link="FileFraming.cs" />
   </ItemGroup>
 
 </Project>
