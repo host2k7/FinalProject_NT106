@@ -1,3 +1,4 @@
+using ChatProtocol;
 using Microsoft.Data.SqlClient;
 using System.Data;
 using System.Net;
@@ -84,12 +85,16 @@ namespace Server
 
         // Mở socket server và bắt đầu nhận kết nối.
         private string DbConnectionString = "";
+        private static readonly string UploadsDir = Path.Combine(AppContext.BaseDirectory, "uploads");
 
         private void Connect()
         {
             try
             {
-                DbConnectionString = "Tự tạo database string rồi ném vào đây";
+                DbConnectionString = Environment.GetEnvironmentVariable("CHATAPP_SQL_CONNECTION") is { Length: > 0 } cs
+                    ? cs
+                    : @"Data Source=(localdb)\MSSQLLocalDB;Initial Catalog=ChatApp;Integrated Security=True;Trust Server Certificate=True";
+                Directory.CreateDirectory(UploadsDir);
 
                 if (string.IsNullOrWhiteSpace(DbConnectionString))
                     throw new InvalidOperationException(
@@ -135,10 +140,11 @@ namespace Server
             try
             {
                 var stream = new NetworkStream(client, ownsSocket: false);
+                // Đọc dòng đầu trước khi tạo StreamReader để byte thô của file không bị đọc lố vào buffer.
+                string firstLine = FileFraming.ReadHeaderLine(stream) ?? "";
                 using var reader = new StreamReader(stream, Encoding.UTF8, false, 1024, leaveOpen: true);
                 using var writer = new StreamWriter(stream, new UTF8Encoding(false)) { AutoFlush = true };
 
-                string firstLine = reader.ReadLine() ?? "";
                 int separator = firstLine.IndexOf('|');
                 if (separator <= 0)
                 {
@@ -148,6 +154,13 @@ namespace Server
 
                 string command = firstLine[..separator];
                 string payload = firstLine[(separator + 1)..];
+                if (command is "FILE_UP" or "FILE_GET")
+                {
+                    client.ReceiveTimeout = 30_000; // client treo giữa chừng không giữ thread mãi
+                    if (command == "FILE_UP") HandleFileUpload(stream, writer, payload);
+                    else HandleFileDownload(stream, writer, payload);
+                    return;
+                }
                 if (command != "AUTH")
                 {
                     writer.WriteLine(ProcessSingleRequest(command, payload));
@@ -337,6 +350,97 @@ namespace Server
                 AddMessage($"Lỗi yêu cầu {command}: {ex.Message}");
                 return "ERR|SERVER";
             }
+        }
+
+        // FILE_UP: header -> READY -> đúng Size byte -> OK|FILE|<id>, rồi báo cho phòng chat.
+        private void HandleFileUpload(Stream stream, StreamWriter writer, string payload)
+        {
+            FileUploadRequest req;
+            try { req = DecodePayload<FileUploadRequest>(payload); }
+            catch { writer.WriteLine("ERR|INVALID_INPUT"); return; }
+
+            if (!ValidateCredentials(req.Email, req.Password)) { writer.WriteLine("ERR|INVALID_CREDENTIALS"); return; }
+            if (!CanJoinConversation(req.ConversationId, req.Email)) { writer.WriteLine("ERR|DENIED"); return; }
+
+            // Chỉ giữ tên file, bỏ mọi đường dẫn client gửi lên.
+            string name = Path.GetFileName(req.FileName.Trim());
+            if (name.Length == 0 || name.Length > 255) { writer.WriteLine("ERR|INVALID_INPUT"); return; }
+            if (req.Size <= 0 || req.Size > FileFraming.MaxFileSize) { writer.WriteLine("ERR|INVALID_SIZE"); return; }
+
+            string email = req.Email.Trim();
+            string fileId = Guid.NewGuid().ToString("N");
+            string finalPath = Path.Combine(UploadsDir, fileId);
+            string partPath = finalPath + ".part";
+            bool saved = false;
+
+            writer.WriteLine("READY");
+            try
+            {
+                using (var fs = File.Create(partPath))
+                    FileFraming.CopyExactly(stream, fs, req.Size);
+                File.Move(partPath, finalPath);
+                SaveFileMessage(req.ConversationId, email, fileId, name, req.Size);
+                saved = true;
+            }
+            finally
+            {
+                if (File.Exists(partPath)) File.Delete(partPath);
+                if (!saved && File.Exists(finalPath)) File.Delete(finalPath);
+            }
+
+            writer.WriteLine($"OK|FILE|{fileId}");
+            AddMessage($"{email} gửi file {name} ({req.Size} byte).");
+            BroadcastToConversation(req.ConversationId, $"FILE|{email}|{fileId}|{req.Size}|{name}");
+        }
+
+        // FILE_GET: OK|<size> rồi byte thô, hoặc ERR|...
+        private void HandleFileDownload(Stream stream, StreamWriter writer, string payload)
+        {
+            FileDownloadRequest req;
+            try { req = DecodePayload<FileDownloadRequest>(payload); }
+            catch { writer.WriteLine("ERR|INVALID_INPUT"); return; }
+
+            if (!ValidateCredentials(req.Email, req.Password)) { writer.WriteLine("ERR|INVALID_CREDENTIALS"); return; }
+
+            int? conversationId;
+            using (var con = new SqlConnection(DbConnectionString))
+            using (var cmd = new SqlCommand(
+                "SELECT conversation_id FROM dbo.ConversationFiles WHERE file_id = @id;", con))
+            {
+                cmd.Parameters.Add("@id", SqlDbType.NVarChar, 32).Value = req.FileId;
+                con.Open();
+                conversationId = cmd.ExecuteScalar() as int?;
+            }
+
+            // Đường dẫn chỉ dựng từ id đã khớp trong DB (GUID), không từ chuỗi tùy ý của client.
+            string path = Path.Combine(UploadsDir, req.FileId);
+            if (conversationId == null || !File.Exists(path)) { writer.WriteLine("ERR|NOT_FOUND"); return; }
+            if (!CanJoinConversation(conversationId.Value, req.Email)) { writer.WriteLine("ERR|DENIED"); return; }
+
+            using var fs = File.OpenRead(path);
+            writer.WriteLine($"OK|{fs.Length}");
+            fs.CopyTo(stream);
+        }
+
+        private void SaveFileMessage(int conversationId, string email, string fileId, string name, long size)
+        {
+            using var con = new SqlConnection(DbConnectionString);
+            con.Open();
+            using var tx = con.BeginTransaction();
+            using var cmd = new SqlCommand("""
+                INSERT INTO dbo.ConversationFiles (file_id, conversation_id, sender_email, file_name, file_size)
+                VALUES (@fileId, @convId, @email, @name, @size);
+                INSERT INTO dbo.ConversationMessages (conversation_id, sender_email, message_text, file_id)
+                VALUES (@convId, @email, @name, @fileId);
+                UPDATE dbo.Conversations SET messages = N'[File] ' + @name WHERE conversation_id = @convId;
+                """, con, tx);
+            cmd.Parameters.Add("@fileId", SqlDbType.NVarChar, 32).Value = fileId;
+            cmd.Parameters.Add("@convId", SqlDbType.Int).Value = conversationId;
+            cmd.Parameters.Add("@email", SqlDbType.NVarChar, 320).Value = email;
+            cmd.Parameters.Add("@name", SqlDbType.NVarChar, 260).Value = name;
+            cmd.Parameters.Add("@size", SqlDbType.BigInt).Value = size;
+            cmd.ExecuteNonQuery();
+            tx.Commit();
         }
 
         private string RegisterAccount(RegistrationRequest request)
@@ -659,9 +763,10 @@ namespace Server
             var messages = new List<MessageResponse>();
             using var con = new SqlConnection(DbConnectionString);
             using var cmd = new SqlCommand("""
-                SELECT sender_email, message_text
-                FROM dbo.ConversationMessages
-                WHERE conversation_id = @id ORDER BY message_id;
+                SELECT m.sender_email, m.message_text, m.file_id, f.file_size
+                FROM dbo.ConversationMessages AS m
+                LEFT JOIN dbo.ConversationFiles AS f ON f.file_id = m.file_id
+                WHERE m.conversation_id = @id ORDER BY m.message_id;
                 """, con);
             cmd.Parameters.Add("@id", SqlDbType.Int).Value = conversationId;
             con.Open();
@@ -671,7 +776,9 @@ namespace Server
                 messages.Add(new MessageResponse
                 {
                     SenderEmail = reader.GetString(0),
-                    MessageText = reader.GetString(1)
+                    MessageText = reader.GetString(1),
+                    FileId = reader.IsDBNull(2) ? null : reader.GetString(2),
+                    FileSize = reader.IsDBNull(3) ? 0 : reader.GetInt64(3)
                 });
             }
             return messages;
@@ -759,12 +866,39 @@ namespace Server
             public MessageResponse() { }
             public string SenderEmail { get; set; } = "";
             public string MessageText { get; set; } = "";
+            public string? FileId { get; set; }
+            public long FileSize { get; set; }
+        }
+
+        private sealed class FileUploadRequest : Credentials
+        {
+            public int ConversationId { get; set; }
+            public string FileName { get; set; } = "";
+            public long Size { get; set; }
+        }
+
+        private sealed class FileDownloadRequest : Credentials
+        {
+            public string FileId { get; set; } = "";
         }
 
         // Tạo các bảng chat nếu chúng chưa tồn tại.
         private void EnsureChatTables()
         {
             const string sql = """
+                IF OBJECT_ID(N'dbo.TaiKhoan', N'U') IS NULL
+                BEGIN
+                    CREATE TABLE dbo.TaiKhoan
+                    (
+                        UserId INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+                        hovaten NVARCHAR(320) NOT NULL,
+                        email NVARCHAR(320) NOT NULL CONSTRAINT UQ_TaiKhoan_Email UNIQUE,
+                        PasswordHash NVARCHAR(256) NOT NULL,
+                        username NVARCHAR(320) NOT NULL,
+                        nametag NVARCHAR(320) NOT NULL,
+                        CONSTRAINT UQ_TaiKhoan_UsernameNametag UNIQUE (username, nametag)
+                    );
+                END;
                 IF OBJECT_ID(N'dbo.Conversations', N'U') IS NULL
                 BEGIN
                     CREATE TABLE dbo.Conversations
@@ -814,6 +948,23 @@ namespace Server
                         CONSTRAINT UQ_Friendships_UserPair UNIQUE (user1_email, user2_email)
                     );
                 END;
+                IF OBJECT_ID(N'dbo.ConversationFiles', N'U') IS NULL
+                BEGIN
+                    CREATE TABLE dbo.ConversationFiles
+                    (
+                        file_id NVARCHAR(32) NOT NULL PRIMARY KEY,
+                        conversation_id INT NOT NULL
+                            CONSTRAINT FK_ConversationFiles_Conversations
+                            REFERENCES dbo.Conversations(conversation_id),
+                        sender_email NVARCHAR(320) NOT NULL,
+                        file_name NVARCHAR(260) NOT NULL,
+                        file_size BIGINT NOT NULL,
+                        uploaded_at DATETIME2 NOT NULL
+                            CONSTRAINT DF_ConversationFiles_UploadedAt DEFAULT SYSUTCDATETIME()
+                    );
+                END;
+                IF COL_LENGTH(N'dbo.ConversationMessages', N'file_id') IS NULL
+                    ALTER TABLE dbo.ConversationMessages ADD file_id NVARCHAR(32) NULL;
                 """;
             using var con = new SqlConnection(DbConnectionString);
             using var cmd = new SqlCommand(sql, con);
