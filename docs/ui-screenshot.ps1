@@ -13,6 +13,7 @@ public static class Win {
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr h, int x, int y, int w, int hh, bool r);
   [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
+  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
 }
 '@
 $A = [System.Windows.Automation.AutomationElement]
@@ -45,11 +46,15 @@ function Snap($win, $path) {
 }
 function Close-MessageBoxes($procId) {
     $cond = New-Object System.Windows.Automation.PropertyCondition($A::ProcessIdProperty, $procId)
-    foreach ($w in $A::RootElement.FindAll($TS::Children, $cond)) {
+    $dialog = New-Object System.Windows.Automation.PropertyCondition($A::ClassNameProperty, '#32770')
+    # MessageBox có owner nằm dưới cửa sổ owner trong cây UIA, nên tìm cả cấp 1 lẫn cấp 2.
+    foreach ($top in $A::RootElement.FindAll($TS::Children, $cond)) {
+      foreach ($w in @($top) + @($top.FindAll($TS::Children, $dialog))) {
         if ($w.Current.ClassName -eq '#32770') {
-            $ok = $w.FindFirst($TS::Descendants, (New-Object System.Windows.Automation.PropertyCondition($A::NameProperty, 'OK')))
-            if ($ok) { $ok.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }
+            # WM_CLOSE gửi thẳng vào hộp thoại (hộp chỉ có OK nên đóng = OK).
+            [Win]::PostMessage([IntPtr]$w.Current.NativeWindowHandle, 0x10, [IntPtr]0, [IntPtr]0) | Out-Null
         }
+      }
     }
 }
 
@@ -61,14 +66,21 @@ try {
     (Find-ById $start 'emailtxtbox').GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($Email)
     $pass = Find-ById $start 'passtxtbox'
     $pass.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($Password)
-    # Không dùng InvokePattern: hộp "Login Successfully!" là modal, làm lời gọi UIA treo.
-    # Enter = AcceptButton (Đăng nhập), Enter lần 2 đóng hộp thông báo.
-    [Win]::SetForegroundWindow([IntPtr]$start.Current.NativeWindowHandle) | Out-Null
-    $pass.SetFocus()
-    [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
-    Start-Sleep -Seconds 2
-    [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
-    $main = Find-Window $p.Id 'Main'
+    # Không dùng InvokePattern cho nút đăng nhập: hộp "Login Successfully!" là modal, làm lời gọi UIA treo.
+    # Gửi Enter thẳng vào ô mật khẩu (PostMessage, không dùng bàn phím thật nên không lọt sang app khác)
+    # → AcceptButton (Đăng nhập); hộp thông báo sau đó đóng bằng nút OK.
+    $passHwnd = [IntPtr]$pass.Current.NativeWindowHandle
+    [Win]::PostMessage($passHwnd, 0x100, [IntPtr]0x0D, [IntPtr]0) | Out-Null   # WM_KEYDOWN VK_RETURN
+    [Win]::PostMessage($passHwnd, 0x101, [IntPtr]0x0D, [IntPtr]0) | Out-Null   # WM_KEYUP
+    $main = $null
+    for ($i = 0; $i -lt 30 -and -not $main; $i++) {
+        Start-Sleep -Milliseconds 500
+        Close-MessageBoxes $p.Id
+        $cond = New-Object System.Windows.Automation.PropertyCondition($A::AutomationIdProperty, 'Main')
+        $main = $A::RootElement.FindFirst($TS::Children, (New-Object System.Windows.Automation.AndCondition(
+            (New-Object System.Windows.Automation.PropertyCondition($A::ProcessIdProperty, $p.Id)), $cond)))
+    }
+    if (-not $main) { throw 'Không thấy cửa sổ Main (đăng nhập lỗi?)' }
     Start-Sleep -Seconds 2
     if ($Contact) {
         $item = $main.FindFirst($TS::Descendants, (New-Object System.Windows.Automation.PropertyCondition($A::NameProperty, $Contact)))

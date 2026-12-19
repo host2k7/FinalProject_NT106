@@ -138,11 +138,10 @@ namespace SampleChatApp
                     return;
                 }
 
-                if (action == FileAction.View && ChatFormat.Kind(file.Name) == FileKind.Image)
+                if (action == FileAction.View && ChatFormat.CanPreview(file.Name))
                 {
-                    var ms = new MemoryStream();
-                    await Task.Run(() => ServerApi.DownloadFile(Creds, file.FileId, ms));
-                    ShowImagePreview(file.Name, ms);
+                    DocumentViewer.Show(this, file, () => Task.Run(() => DownloadToTemp(file)),
+                        a => _ = HandleFileActionAsync(file, a));
                     return;
                 }
 
@@ -170,50 +169,15 @@ namespace SampleChatApp
             }
         }
 
-        // Thư mục tạm riêng cho tiến trình này: %TEMP%\ChatAppPreview\<pid>\<fileId>\<tên file>.
-        internal static readonly string PreviewDir =
-            Path.Combine(Path.GetTempPath(), "ChatAppPreview", Environment.ProcessId.ToString());
 
         private string DownloadToTemp(ChatFile file)
         {
-            string dir = Path.Combine(PreviewDir, file.FileId);
+            string dir = Path.Combine(DocumentViewer.PreviewDir, file.FileId); // %TEMP%\ChatAppPreview\<pid>\<fileId>\<tên>
             string path = Path.Combine(dir, Path.GetFileName(file.Name));
             if (File.Exists(path)) return path;
             Directory.CreateDirectory(dir);
             DownloadTo(file, path);
             return path;
-        }
-
-        private void ShowImagePreview(string name, MemoryStream data)
-        {
-            Image image;
-            try { image = Image.FromStream(data); }
-            catch (ArgumentException)
-            {
-                MessageBox.Show("File không phải ảnh hợp lệ.", name);
-                return;
-            }
-
-            var preview = new Form
-            {
-                Text = name,
-                Size = new Size(800, 600),
-                StartPosition = FormStartPosition.CenterParent,
-                BackColor = Theme.Nav
-            };
-            var picture = new PictureBox { Dock = DockStyle.Fill, SizeMode = PictureBoxSizeMode.Zoom, Image = image };
-            var save = new Button { Text = "Lưu ảnh…", Dock = DockStyle.Bottom, Height = 36 };
-            Theme.StyleSecondary(save);
-            save.Click += (_, _) =>
-            {
-                using var dialog = new SaveFileDialog { FileName = name };
-                if (dialog.ShowDialog(preview) == DialogResult.OK)
-                    File.WriteAllBytes(dialog.FileName, data.ToArray());
-            };
-            preview.Controls.Add(picture);
-            preview.Controls.Add(save);
-            preview.FormClosed += (_, _) => { image.Dispose(); data.Dispose(); };
-            preview.Show(this);
         }
 
         // Tạo danh sách cuộc trò chuyện trong panel.

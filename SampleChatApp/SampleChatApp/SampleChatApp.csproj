@@ -26,8 +26,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="Mammoth" Version="1.13.0" />
     <PackageReference Include="Microsoft.Data.SqlClient" Version="7.1.1" />
     <InternalsVisibleTo Include="SampleChatApp.Tests" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50" />
   </ItemGroup>
 
   <ItemGroup>

@@ -24,6 +24,28 @@ function Upload($u, $conv, $name, [byte[]]$data) {
     $c.Close()
 }
 
+# File Word (.docx) tối thiểu: zip gồm 3 phần bắt buộc.
+function New-Docx {
+    Add-Type -AssemblyName System.IO.Compression
+    $p = { param($t) "<w:p><w:r>$(if ($t[0] -eq '*') { '<w:rPr><w:b/></w:rPr>'; $t = $t.Substring(1) })<w:t xml:space=`"preserve`">$t</w:t></w:r></w:p>" }
+    $cell = { param($t) "<w:tc><w:p><w:r><w:t>$t</w:t></w:r></w:p></w:tc>" }
+    $rows = @(@('Thành viên', 'Phần việc'), @('Alice', 'Server + CSDL'), @('Bob', 'Giao diện client'), @('Carol', 'Kiểm thử + báo cáo')) |
+        ForEach-Object { "<w:tr>$(& $cell $_[0])$(& $cell $_[1])</w:tr>" }
+    $body = (& $p '*Phân công nhóm đồ án NT106') + (& $p 'Hạn nộp: tuần 15. Họp nhóm mỗi thứ Năm.') +
+        "<w:tbl><w:tblPr><w:tblW w:w=`"0`" w:type=`"auto`"/></w:tblPr>$($rows -join '')</w:tbl>" + (& $p 'Ghi chú: cập nhật tiến độ trong nhóm chat.')
+    $parts = [ordered]@{
+        '[Content_Types].xml' = '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>'
+        '_rels/.rels' = '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>'
+        'word/document.xml' = "<?xml version=`"1.0`" encoding=`"UTF-8`"?><w:document xmlns:w=`"http://schemas.openxmlformats.org/wordprocessingml/2006/main`"><w:body>$body</w:body></w:document>"
+    }
+    $ms = New-Object System.IO.MemoryStream
+    $zip = New-Object System.IO.Compression.ZipArchive($ms, [System.IO.Compression.ZipArchiveMode]::Create, $true)
+    foreach ($k in $parts.Keys) {
+        $w = New-Object System.IO.StreamWriter($zip.CreateEntry($k).Open(), $utf8); $w.Write($parts[$k]); $w.Dispose()
+    }
+    $zip.Dispose(); $ms.ToArray()
+}
+
 $alice = [ordered]@{ FullName = 'Alice Nguyen'; Email = 'alice@demo.local'; Password = 'Demo123!'; Username = 'alice'; Nametag = '0001' }
 $bob   = [ordered]@{ FullName = 'Bob Tran';     Email = 'bob@demo.local';   Password = 'Demo123!'; Username = 'bob';   Nametag = '0002' }
 $carol = [ordered]@{ FullName = 'Carol Le';     Email = 'carol@demo.local'; Password = 'Demo123!'; Username = 'carol'; Nametag = '0003' }
@@ -67,4 +89,5 @@ trailer << /Root 1 0 R >>
 "@
 Upload $alice $conv 'Kien thuc on tap NT106.pdf' ([Text.Encoding]::ASCII.GetBytes($pdf))
 Chat $bob @('Ok cảm ơn nhé!', '9h sáng ở phòng B4.06 nha', 'Nhớ mang laptop để demo')
+Upload $bob $conv 'Phan cong nhom.docx' (New-Docx)
 Write-Host "Xong. Đăng nhập alice@demo.local / bob@demo.local, mật khẩu Demo123!"
