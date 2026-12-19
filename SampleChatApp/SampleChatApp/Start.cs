@@ -1,4 +1,5 @@
 using ChatProtocol;
+using SampleChatApp.Ui;
 using System.Drawing;
 using System.Net.Sockets;
 using System.Text;
@@ -12,18 +13,51 @@ namespace SampleChatApp
         public Start()
         {
             InitializeComponent();
+            ApplyStyle();
+        }
+
+        private void ApplyStyle()
+        {
+            Text = "Discord Clone";
+            Theme.StyleForm(this);
+            loginform.Text = "Chào mừng trở lại!";
+            regisform.Text = "Tạo tài khoản";
+            loginformbtn.Text = "Đăng nhập";
+            regisformbtn.Text = "Đăng ký";
+            loginbtn.Text = "Đăng nhập";
+            regisbtn.Text = "Đăng ký";
+            forpasslink.Text = "Quên mật khẩu?";
+            label8.Text = "Mật khẩu:";
+            label1.Text = "Mật khẩu:";
+            label3.Text = "Nhập lại mật khẩu:";
+            Theme.StylePrimary(loginbtn);
+            Theme.StylePrimary(regisbtn);
+            foreach (TextBox pass in new[] { passtxtbox, pass_regis_txt, confirmpasstxt })
+                pass.UseSystemPasswordChar = true;
+            AcceptButton = loginbtn;
+            SelectTab(login: true);
+        }
+
+        // Hai nút trên cùng hoạt động như tab: tab đang chọn màu accent.
+        private void SelectTab(bool login)
+        {
+            if (login) Theme.StylePrimary(loginformbtn); else Theme.StyleSecondary(loginformbtn);
+            if (login) Theme.StyleSecondary(regisformbtn); else Theme.StylePrimary(regisformbtn);
+            AcceptButton = login ? loginbtn : regisbtn;
         }
 
         private void loginformbtn_Click(object sender, EventArgs e)
         {
             loginform.Show();
             loginform.BringToFront();
+            SelectTab(login: true);
         }
 
         private void regisformbtn_Click(object sender, EventArgs e)
         {
             regisform.Show();
             regisform.BringToFront();
+            SelectTab(login: false);
         }
 
         // Check password

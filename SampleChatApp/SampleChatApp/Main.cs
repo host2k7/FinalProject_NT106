@@ -1,4 +1,5 @@
 using ChatProtocol;
+using SampleChatApp.Ui;
 using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -26,47 +27,31 @@ namespace SampleChatApp
         private StreamWriter? chatWriter;
         private volatile bool closing;
         private int? currentConversationId;
-        private readonly Button attachButton = new();
         private readonly ProgressBar uploadProgress = new();
 
         // Khởi tạo form và cấu hình các sự kiện giao diện.
         public Main(Start startmenu, string email_login, string password_login)
         {
             InitializeComponent();
-            ApplyDiscordTheme();
             this.startmenu = startmenu;
             this.email_login = email_login;
             this.password_login = password_login;
             clienttxtbox.KeyDown += clienttxtbox_KeyDown;
-            // Tìm kiếm bằng nút kính lúp hoặc phím Enter.
-            timkiemicon.Click += timkiemicon_Click;
             timkiemtxtbox.KeyDown += timkiemtxtbox_KeyDown;
-            timkiemtxtbox.PlaceholderText = "Tìm theo username...";
             FormClosed += Main_FormClosed;
             chatview.View = View.List;
             InitializeContactList();
             InitializeFileControls();
+            ApplyLayout();
         }
 
         private CredentialsPayload Creds => new() { Email = email_login, Password = password_login };
 
-        // Nút 📎 nằm ở khoảng trống bên trái ô nhập, thanh tiến trình mảnh phía trên ô nhập.
         private void InitializeFileControls()
         {
-            attachButton.Text = "📎";
-            attachButton.Font = new Font("Segoe UI Emoji", 12F);
-            attachButton.FlatStyle = FlatStyle.Flat;
-            attachButton.FlatAppearance.BorderSize = 0;
-            attachButton.Location = new Point(14, 15);
-            attachButton.Size = new Size(40, 40);
-            attachButton.Click += async (_, _) => await AttachFileAsync();
-            new ToolTip().SetToolTip(attachButton, "Gửi file hoặc ảnh (tối đa 50 MB)");
-
             uploadProgress.Location = new Point(64, 4);
             uploadProgress.Size = new Size(556, 10);
             uploadProgress.Visible = false;
-
-            textpanel.Controls.Add(attachButton);
             textpanel.Controls.Add(uploadProgress);
             chatview.DoubleClick += async (_, _) => await OpenSelectedFileAsync();
         }
@@ -207,30 +192,6 @@ namespace SampleChatApp
 
         private sealed record ChatFile(string FileId, string Name, long Size);
 
-        // Áp dụng bảng màu tối và kiểu nút lấy cảm hứng từ Discord.
-        private void ApplyDiscordTheme()
-        {
-
-            Font = new Font("Segoe UI", 9.5F, FontStyle.Regular);
-
-            navi_panel.BorderStyle = BorderStyle.None;
-
-            tenlienhe.Text = "Chọn cuộc trò chuyện";
-            tenlienhe.Font = new Font("Segoe UI Semibold", 14F, FontStyle.Bold);
-
-            clienttxtbox.BorderStyle = BorderStyle.FixedSingle;
-            clienttxtbox.Font = new Font("Segoe UI", 11F);
-            clienttxtbox.PlaceholderText = "Nhắn tin...";
-            clienttxtbox.Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Top;
-
-            foreach (Control control in navi_panel.Controls)
-            {
-                if (control is PictureBox picture)
-                {
-                    picture.BorderStyle = BorderStyle.None;
-                }
-            }
-        }
 
         // Vẽ từng liên hệ và làm nổi bật liên hệ đang chọn.
         private void contactListBox_DrawItem(object? sender, DrawItemEventArgs e)
