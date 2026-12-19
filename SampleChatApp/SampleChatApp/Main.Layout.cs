@@ -186,10 +186,6 @@ namespace SampleChatApp
             messageHost.Controls.Add(clienttxtbox);
             messageHost.Controls.Add(sendButton);
 
-            uploadProgress.Bounds = new Rectangle(24, 2, textpanel.Width - 48, 4);
-            uploadProgress.Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Top;
-            uploadProgress.BringToFront();
-
             doanchatpanel.Dock = DockStyle.Fill;
             doanchatpanel.BackColor = Theme.Chat;
             doanchatpanel.BorderStyle = BorderStyle.None;

@@ -2,6 +2,7 @@ using ChatProtocol;
 using SampleChatApp.Ui;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Net;
@@ -27,7 +28,8 @@ namespace SampleChatApp
         private StreamWriter? chatWriter;
         private volatile bool closing;
         private int? currentConversationId;
-        private readonly ProgressBar uploadProgress = new();
+        private readonly ChatView chatView = new();
+        private string myName = "";
 
         // Khởi tạo form và cấu hình các sự kiện giao diện.
         public Main(Start startmenu, string email_login, string password_login)
@@ -39,7 +41,6 @@ namespace SampleChatApp
             clienttxtbox.KeyDown += clienttxtbox_KeyDown;
             timkiemtxtbox.KeyDown += timkiemtxtbox_KeyDown;
             FormClosed += Main_FormClosed;
-            chatview.View = View.List;
             InitializeContactList();
             InitializeFileControls();
             ApplyLayout();
@@ -49,11 +50,30 @@ namespace SampleChatApp
 
         private void InitializeFileControls()
         {
-            uploadProgress.Location = new Point(64, 4);
-            uploadProgress.Size = new Size(556, 10);
-            uploadProgress.Visible = false;
-            textpanel.Controls.Add(uploadProgress);
-            chatview.DoubleClick += async (_, _) => await OpenSelectedFileAsync();
+            chatview.Visible = false; // ListView cũ trong Designer, thay bằng ChatView vẽ tay
+            chatView.Dock = DockStyle.Fill;
+            chatView.Creds = () => Creds;
+            chatView.DisplayName = NameOf;
+            chatView.FileActionRequested += async (file, action) => await HandleFileActionAsync(file, action);
+            doanchatpanel.Controls.Add(chatView);
+            chatView.BringToFront();
+        }
+
+        // Tên hiển thị trong khung chat: username thay cho email.
+        private string NameOf(string email) =>
+            email == email_login ? (myName.Length > 0 ? myName : "Bạn")
+            : conversations.FindByEmail(email)?.DisplayName ?? email;
+
+        private async Task LoadMyNameAsync()
+        {
+            try
+            {
+                CredentialsPayload creds = Creds;
+                myName = await Task.Run(() =>
+                    ServerApi.DecodeData<ProfileName>(ServerApi.Send("PROFILE", creds)).Username);
+                if (!IsDisposed) chatView.Invalidate();
+            }
+            catch { /* không có tên thì hiện "Bạn" */ }
         }
 
         private async Task AttachFileAsync()
@@ -75,47 +95,50 @@ namespace SampleChatApp
                 return;
             }
 
-            attachButton.Enabled = false;
-            uploadProgress.Value = 0;
-            uploadProgress.Visible = true;
+            string path = dialog.FileName;
+            PendingUpload pending = chatView.AddPendingUpload(Path.GetFileName(path), length);
             // Progress<T> đưa cập nhật về luồng UI.
-            var progress = new Progress<long>(n => uploadProgress.Value = (int)(n * 100 / length));
+            var progress = new Progress<long>(pending.Report);
+            string? error;
             try
             {
-                string path = dialog.FileName;
                 string response = await Task.Run(() =>
                     ServerApi.UploadFile(Creds, conversationId, path, progress));
-                // Thành công: chính server phát FILE|... về cho cả người gửi nên không tự thêm dòng ở đây.
-                if (!response.StartsWith("OK|FILE|", StringComparison.Ordinal))
-                    MessageBox.Show(response switch
-                    {
-                        "ERR|DENIED" => "Không có quyền gửi file vào cuộc trò chuyện này.",
-                        "ERR|INVALID_SIZE" => "File phải lớn hơn 0 byte và không quá 50 MB.",
-                        "ERR|INVALID_CREDENTIALS" => "Phiên đăng nhập không hợp lệ. Hãy đăng nhập lại.",
-                        _ => "Server không nhận file: " + response
-                    }, "Gửi file", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                // Thành công: server phát FILE|... về cho cả người gửi nên chỉ cần bỏ thẻ "đang gửi".
+                error = response.StartsWith("OK|FILE|", StringComparison.Ordinal) ? null : response switch
+                {
+                    "ERR|DENIED" => "Không có quyền gửi file vào cuộc trò chuyện này.",
+                    "ERR|INVALID_SIZE" => "File phải lớn hơn 0 byte và không quá 50 MB.",
+                    "ERR|INVALID_CREDENTIALS" => "Phiên đăng nhập không hợp lệ. Hãy đăng nhập lại.",
+                    _ => "Server không nhận file: " + response
+                };
             }
             catch (Exception ex)
             {
-                MessageBox.Show("Gửi file thất bại: " + ex.Message, "Lỗi kết nối",
-                    MessageBoxButtons.OK, MessageBoxIcon.Error);
+                error = "Gửi file thất bại: " + ex.Message;
             }
-            finally
-            {
-                attachButton.Enabled = true;
-                uploadProgress.Visible = false;
-            }
+
+            if (IsDisposed) return;
+            if (error == null) pending.Remove();
+            else if (currentConversationId == conversationId) pending.Fail(error);
+            else MessageBox.Show(error, "Gửi file", MessageBoxButtons.OK, MessageBoxIcon.Warning); // đã chuyển sang chat khác, thẻ không còn
         }
 
-        // Double-click tin file: ảnh mở cửa sổ xem trước, file khác hỏi nơi lưu.
-        private async Task OpenSelectedFileAsync()
+        // Xem / Mở / Lưu một file trong khung chat.
+        private async Task HandleFileActionAsync(ChatFile file, FileAction action)
         {
-            if (chatview.SelectedItems.Count == 0 || chatview.SelectedItems[0].Tag is not ChatFile file)
-                return;
-
             try
             {
-                if (FileFraming.IsImage(file.Name))
+                if (action == FileAction.Save)
+                {
+                    using var dialog = new SaveFileDialog { FileName = file.Name, Title = "Lưu file" };
+                    if (dialog.ShowDialog(this) != DialogResult.OK) return;
+                    string path = dialog.FileName;
+                    await Task.Run(() => DownloadTo(file, path));
+                    return;
+                }
+
+                if (action == FileAction.View && ChatFormat.Kind(file.Name) == FileKind.Image)
                 {
                     var ms = new MemoryStream();
                     await Task.Run(() => ServerApi.DownloadFile(Creds, file.FileId, ms));
@@ -123,29 +146,42 @@ namespace SampleChatApp
                     return;
                 }
 
-                using var dialog = new SaveFileDialog { FileName = file.Name, Title = "Lưu file" };
-                if (dialog.ShowDialog(this) != DialogResult.OK) return;
-                string path = dialog.FileName;
-                await Task.Run(() =>
-                {
-                    try
-                    {
-                        using var fs = File.Create(path);
-                        ServerApi.DownloadFile(Creds, file.FileId, fs);
-                    }
-                    catch
-                    {
-                        File.Delete(path); // không để lại file tải dở
-                        throw;
-                    }
-                });
-                MessageBox.Show("Đã lưu " + path, "Tải file", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                string temp = await Task.Run(() => DownloadToTemp(file));
+                Process.Start(new ProcessStartInfo(temp) { UseShellExecute = true });
             }
             catch (Exception ex)
             {
                 MessageBox.Show("Không tải được file: " + ex.Message, "Tải file",
                     MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
+        }
+
+        private void DownloadTo(ChatFile file, string path)
+        {
+            try
+            {
+                using var fs = File.Create(path);
+                ServerApi.DownloadFile(Creds, file.FileId, fs);
+            }
+            catch
+            {
+                File.Delete(path); // không để lại file tải dở
+                throw;
+            }
+        }
+
+        // Thư mục tạm riêng cho tiến trình này: %TEMP%\ChatAppPreview\<pid>\<fileId>\<tên file>.
+        internal static readonly string PreviewDir =
+            Path.Combine(Path.GetTempPath(), "ChatAppPreview", Environment.ProcessId.ToString());
+
+        private string DownloadToTemp(ChatFile file)
+        {
+            string dir = Path.Combine(PreviewDir, file.FileId);
+            string path = Path.Combine(dir, Path.GetFileName(file.Name));
+            if (File.Exists(path)) return path;
+            Directory.CreateDirectory(dir);
+            DownloadTo(file, path);
+            return path;
         }
 
         private void ShowImagePreview(string name, MemoryStream data)
@@ -163,10 +199,11 @@ namespace SampleChatApp
                 Text = name,
                 Size = new Size(800, 600),
                 StartPosition = FormStartPosition.CenterParent,
-                BackColor = Color.FromArgb(30, 31, 34)
+                BackColor = Theme.Nav
             };
             var picture = new PictureBox { Dock = DockStyle.Fill, SizeMode = PictureBoxSizeMode.Zoom, Image = image };
-            var save = new Button { Text = "Lưu ảnh…", Dock = DockStyle.Bottom, Height = 36, ForeColor = Color.White };
+            var save = new Button { Text = "Lưu ảnh…", Dock = DockStyle.Bottom, Height = 36 };
+            Theme.StyleSecondary(save);
             save.Click += (_, _) =>
             {
                 using var dialog = new SaveFileDialog { FileName = name };
@@ -178,20 +215,6 @@ namespace SampleChatApp
             preview.FormClosed += (_, _) => { image.Dispose(); data.Dispose(); };
             preview.Show(this);
         }
-
-        private static string FormatSize(long bytes) =>
-            bytes < 1024 ? $"{bytes} B"
-            : bytes < 1024 * 1024 ? $"{bytes / 1024.0:0.#} KB"
-            : $"{bytes / (1024.0 * 1024):0.#} MB";
-
-        private void AddFileMessage(string sender, ChatFile file)
-        {
-            string icon = FileFraming.IsImage(file.Name) ? "🖼" : "📎";
-            AddMessage(new ListViewItem($"{sender}: {icon} {file.Name} ({FormatSize(file.Size)})") { Tag = file });
-        }
-
-        private sealed record ChatFile(string FileId, string Name, long Size);
-
 
         // Tạo danh sách cuộc trò chuyện trong panel.
         private void InitializeContactList()
@@ -215,6 +238,7 @@ namespace SampleChatApp
             ConnectToChatServer();
             if (chatSocket?.Connected != true)
                 return;
+            _ = LoadMyNameAsync();
             await LoadContactsAsync();
         }
 
@@ -254,6 +278,10 @@ namespace SampleChatApp
             int version = ++openVersion;
             tenlienhe.Text = contact.DisplayName;
             clienttxtbox.PlaceholderText = $"Nhắn tin cho @{contact.DisplayName}";
+            // Xóa ngay khung cũ; tin đẩy về trong lúc tải được tính là chưa đọc thay vì vẽ nhầm chỗ.
+            currentConversationId = null;
+            chatView.EmptyText = "Đang tải…";
+            chatView.Clear();
 
             try
             {
@@ -308,14 +336,17 @@ namespace SampleChatApp
 
         private void ShowHistory(List<MessagePayload> messages)
         {
-            chatview.Items.Clear();
-            foreach (MessagePayload message in messages)
+            chatView.Clear();
+            chatView.EmptyText = "Chưa có tin nhắn. Hãy gửi lời chào!";
+            foreach (MessagePayload m in messages)
             {
-                if (message.FileId != null)
-                    AddFileMessage(message.SenderEmail, new ChatFile(message.FileId, message.MessageText, message.FileSize));
+                DateTime utc = DateTime.SpecifyKind(m.SentAt, DateTimeKind.Utc);
+                if (m.FileId != null)
+                    chatView.AddFile(m.SenderEmail, utc, new ChatFile(m.FileId, m.MessageText, m.FileSize));
                 else
-                    AddMessage($"{message.SenderEmail}: {message.MessageText}");
+                    chatView.AddMessage(m.SenderEmail, utc, m.MessageText);
             }
+            chatView.Invalidate();
         }
 
         // Kết nối client tới server chat.
@@ -387,7 +418,7 @@ namespace SampleChatApp
             }
             catch
             {
-                AddMessage("Mất kết nối với server.");
+                MessageBox.Show("Mất kết nối với server.", "Lỗi kết nối", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
 
@@ -426,20 +457,9 @@ namespace SampleChatApp
             if (!isOpen) return;
 
             if (push.FileId != null)
-                AddFileMessage(push.SenderEmail, new ChatFile(push.FileId, push.Text, push.FileSize));
+                chatView.AddFile(push.SenderEmail, push.SentAtUtc, new ChatFile(push.FileId, push.Text, push.FileSize));
             else
-                AddMessage($"{push.SenderEmail}: {push.Text}");
-        }
-
-        // Thêm một tin nhắn vào khung chat.
-        private void AddMessage(string message) => AddMessage(new ListViewItem(message));
-
-        private void AddMessage(ListViewItem item)
-        {
-            if (IsDisposed) return;
-            chatview.Items.Add(item);
-            if (chatview.Items.Count > 0)
-                chatview.EnsureVisible(chatview.Items.Count - 1);
+                chatView.AddMessage(push.SenderEmail, push.SentAtUtc, push.Text);
         }
 
         // Đóng kết nối khi cửa sổ chat đóng.
@@ -478,6 +498,11 @@ namespace SampleChatApp
         private sealed class HistoryPayload : CredentialsPayload
         {
             public int ConversationId { get; set; }
+        }
+
+        private sealed class ProfileName
+        {
+            public string Username { get; set; } = "";
         }
 
         private sealed class MessagePayload

@@ -71,7 +71,8 @@ namespace SampleChatApp.Ui
             string initial = string.IsNullOrWhiteSpace(name) ? "?" : name.Trim()[..1].ToUpperInvariant();
             using var font = new Font("Segoe UI Semibold", Math.Max(8f, r.Height * 0.38f), GraphicsUnit.Pixel);
             TextRenderer.DrawText(g, initial, font, r, Color.White,
-                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding |
+                TextFormatFlags.PreserveGraphicsTranslateTransform); // khung chat cuộn bằng TranslateTransform
         }
 
         public static GraphicsPath Rounded(Rectangle r, int radius)
