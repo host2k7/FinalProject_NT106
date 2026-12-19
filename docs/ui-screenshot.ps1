@@ -1,8 +1,9 @@
 ﻿# Mở client, tự đăng nhập bằng UI Automation, chụp màn hình Start và Main ra PNG.
 # Chạy: powershell -ExecutionPolicy Bypass -File docs\ui-screenshot.ps1 -Exe <SampleChatApp.exe> -Email alice@demo.local -Password Demo123! -OutDir <thư mục>
 #       [-Contact bob] (bấm vào cuộc trò chuyện này trước khi chụp) [-Keep] (không tắt app sau khi chụp)
+#       [-Then <script.ps1>] (chạy script đó khi app đang mở, rồi chụp thêm main-after.png — vd người khác gửi tin)
 param([string]$Exe, [string]$Email, [string]$Password, [string]$OutDir, [string]$Contact = '', [switch]$Keep,
-      [int]$Width = 1180, [int]$Height = 760)
+      [string]$Then = '', [int]$Width = 1180, [int]$Height = 760)
 
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing, System.Windows.Forms
@@ -75,6 +76,11 @@ try {
         else { Write-Host "Không thấy cuộc trò chuyện '$Contact'" }
     }
     Snap $main (Join-Path $OutDir 'main.png')
+    if ($Then) {
+        & powershell -ExecutionPolicy Bypass -File $Then | Out-Host
+        Start-Sleep -Seconds 2
+        Snap $main (Join-Path $OutDir 'main-after.png')
+    }
 }
 finally {
     if (-not $Keep) { Stop-Process -Id $p.Id -ErrorAction SilentlyContinue }

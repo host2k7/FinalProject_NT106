@@ -87,7 +87,7 @@ namespace SampleChatApp
             var searchIcon = Theme.IconButton(Theme.Glyph.Search, "Tìm", 28);
             searchIcon.GlyphSize = 10F;
             searchIcon.Location = new Point(2, 2);
-            searchIcon.Click += (_, _) => RefreshContactList(timkiemtxtbox.Text.Trim());
+            searchIcon.Click += (_, _) => conversations.ApplyFilter(timkiemtxtbox.Text);
             searchHost.Controls.Add(searchIcon);
 
             var addFriend = Theme.IconButton(Theme.Glyph.AddFriend, "Kết bạn / lời mời kết bạn", 36);
@@ -104,7 +104,6 @@ namespace SampleChatApp
             contactHeader.Font = new Font("Segoe UI Semibold", 8.5F);
             contactHeader.Padding = new Padding(16, 6, 0, 0);
             contactHeader.Height = 36;
-            contactListBox.BackColor = Theme.List;
             danhsachlienhe.BringToFront();
         }
 
@@ -125,8 +124,9 @@ namespace SampleChatApp
                 int y = tenlienhevachucnangpanel.Height - 1;
                 e.Graphics.DrawLine(pen, 0, y, tenlienhevachucnangpanel.Width, y);
             };
+            tenlienhevachucnangpanel.Resize += (_, _) => tenlienhevachucnangpanel.Invalidate();
             tenlienhe.AutoSize = false;
-            tenlienhe.Bounds = new Rectangle(20, 0, 400, 56);
+            tenlienhe.Bounds = new Rectangle(20, 0, 400, 55); // 55 để không che đường kẻ ở y=55
             tenlienhe.Anchor = AnchorStyles.Left | AnchorStyles.Top | AnchorStyles.Right;
             tenlienhe.TextAlign = ContentAlignment.MiddleLeft;
             tenlienhe.Font = Theme.Title;
