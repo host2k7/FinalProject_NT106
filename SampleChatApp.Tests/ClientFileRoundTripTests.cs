@@ -1,7 +1,8 @@
 using SampleChatApp;
 using Xunit;
 
-// Cần server đang chạy (CHATAPP_HOST hoặc 127.0.0.1:9999). Chạy riêng: dotnet test SampleChatApp.Tests
+// Cần server đang chạy (CHATAPP_HOST hoặc 127.0.0.1:9999). Chạy riêng: dotnet test SampleChatApp.Tests --filter Category=Server
+[Trait("Category", "Server")]
 public class ClientFileRoundTripTests
 {
     private sealed class SyncProgress(Action<long> report) : IProgress<long>

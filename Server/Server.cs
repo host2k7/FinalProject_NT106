@@ -204,6 +204,7 @@ namespace Server
 
                             if (created)
                                 AddMessage($"Conversation {conversationId}: phòng chat được mở.");
+                            MarkRead(conversationId, session.Email, upToMessageId: null);
                             session.Send("OK|JOIN");
                         }
                         else session.Send("DENIED");
@@ -221,10 +222,10 @@ namespace Server
 
                         string message = line[4..];
                         if (string.IsNullOrWhiteSpace(message)) continue;
-                        SaveMessage(currentConversationId.Value, session.Email, message);
+                        var (messageId, sentAt) = SaveMessage(currentConversationId.Value, session.Email, message);
                         AddMessage($"{session.Email}: {message}");
-                        BroadcastToConversation(currentConversationId.Value,
-                            $"MSG|{session.Email}|{message}");
+                        PushToParticipants(currentConversationId.Value, messageId,
+                            $"MSG|{currentConversationId.Value}|{session.Email}|{FormatUtc(sentAt)}|{message}");
                     }
                 }
             }
@@ -374,6 +375,8 @@ namespace Server
             string finalPath = Path.Combine(UploadsDir, fileId);
             string partPath = finalPath + ".part";
             bool saved = false;
+            long messageId;
+            DateTime sentAt;
 
             writer.WriteLine("READY");
             try
@@ -381,7 +384,7 @@ namespace Server
                 using (var fs = File.Create(partPath))
                     FileFraming.CopyExactly(stream, fs, req.Size);
                 File.Move(partPath, finalPath);
-                SaveFileMessage(req.ConversationId, email, fileId, name, req.Size);
+                (messageId, sentAt) = SaveFileMessage(req.ConversationId, email, fileId, name, req.Size);
                 saved = true;
             }
             finally
@@ -392,7 +395,8 @@ namespace Server
 
             writer.WriteLine($"OK|FILE|{fileId}");
             AddMessage($"{email} gửi file {name} ({req.Size} byte).");
-            BroadcastToConversation(req.ConversationId, $"FILE|{email}|{fileId}|{req.Size}|{name}");
+            PushToParticipants(req.ConversationId, messageId,
+                $"FILE|{req.ConversationId}|{email}|{FormatUtc(sentAt)}|{fileId}|{req.Size}|{name}");
         }
 
         // FILE_GET: OK|<size> rồi byte thô, hoặc ERR|...
@@ -424,7 +428,8 @@ namespace Server
             fs.CopyTo(stream);
         }
 
-        private void SaveFileMessage(int conversationId, string email, string fileId, string name, long size)
+        private (long MessageId, DateTime SentAt) SaveFileMessage(
+            int conversationId, string email, string fileId, string name, long size)
         {
             using var con = new SqlConnection(DbConnectionString);
             con.Open();
@@ -432,17 +437,89 @@ namespace Server
             using var cmd = new SqlCommand("""
                 INSERT INTO dbo.ConversationFiles (file_id, conversation_id, sender_email, file_name, file_size)
                 VALUES (@fileId, @convId, @email, @name, @size);
-                INSERT INTO dbo.ConversationMessages (conversation_id, sender_email, message_text, file_id)
-                VALUES (@convId, @email, @name, @fileId);
                 UPDATE dbo.Conversations SET messages = N'[File] ' + @name WHERE conversation_id = @convId;
+                INSERT INTO dbo.ConversationMessages (conversation_id, sender_email, message_text, file_id)
+                OUTPUT inserted.message_id, inserted.sent_at
+                VALUES (@convId, @email, @name, @fileId);
                 """, con, tx);
             cmd.Parameters.Add("@fileId", SqlDbType.NVarChar, 32).Value = fileId;
             cmd.Parameters.Add("@convId", SqlDbType.Int).Value = conversationId;
             cmd.Parameters.Add("@email", SqlDbType.NVarChar, 320).Value = email;
             cmd.Parameters.Add("@name", SqlDbType.NVarChar, 260).Value = name;
             cmd.Parameters.Add("@size", SqlDbType.BigInt).Value = size;
-            cmd.ExecuteNonQuery();
+            var result = ReadInserted(cmd);
             tx.Commit();
+            return result;
+        }
+
+        // Đọc dòng OUTPUT inserted.message_id, inserted.sent_at.
+        private static (long, DateTime) ReadInserted(SqlCommand cmd)
+        {
+            using var reader = cmd.ExecuteReader();
+            reader.Read();
+            return (reader.GetInt64(0), reader.GetDateTime(1));
+        }
+
+        // sent_at lưu bằng SYSUTCDATETIME() nhưng đọc ra Kind=Unspecified: đánh dấu UTC để chuỗi có hậu tố Z.
+        private static string FormatUtc(DateTime utc) => DateTime.SpecifyKind(utc, DateTimeKind.Utc).ToString("o");
+
+        // Đánh dấu user đã đọc tới upToMessageId (null = tin mới nhất). Không bao giờ lùi lại.
+        private void MarkRead(int conversationId, string email, long? upToMessageId)
+        {
+            using var con = new SqlConnection(DbConnectionString);
+            using var cmd = new SqlCommand("""
+                DECLARE @m BIGINT = ISNULL(@upTo,
+                    (SELECT MAX(message_id) FROM dbo.ConversationMessages WHERE conversation_id = @c));
+                IF @m IS NOT NULL
+                    MERGE dbo.ConversationReads AS t
+                    USING (SELECT @c AS conversation_id, @e AS user_email) AS s
+                       ON t.conversation_id = s.conversation_id AND t.user_email = s.user_email
+                    WHEN MATCHED AND t.last_read_message_id < @m
+                        THEN UPDATE SET last_read_message_id = @m
+                    WHEN NOT MATCHED
+                        THEN INSERT (conversation_id, user_email, last_read_message_id) VALUES (@c, @e, @m);
+                """, con);
+            cmd.Parameters.Add("@c", SqlDbType.Int).Value = conversationId;
+            cmd.Parameters.Add("@e", SqlDbType.NVarChar, 320).Value = email.Trim();
+            cmd.Parameters.Add("@upTo", SqlDbType.BigInt).Value = (object?)upToMessageId ?? DBNull.Value;
+            con.Open();
+            cmd.ExecuteNonQuery();
+        }
+
+        // Gửi tin tới MỌI session của hai thành viên (để cập nhật danh sách/chưa đọc),
+        // session nào đang mở đúng conversation thì tin đó tính là đã đọc.
+        private void PushToParticipants(int conversationId, long messageId, string line)
+        {
+            string user1, user2;
+            using (var con = new SqlConnection(DbConnectionString))
+            using (var cmd = new SqlCommand(
+                "SELECT gmail_user1, gmail_user2 FROM dbo.Conversations WHERE conversation_id = @c;", con))
+            {
+                cmd.Parameters.Add("@c", SqlDbType.Int).Value = conversationId;
+                con.Open();
+                using var reader = cmd.ExecuteReader();
+                if (!reader.Read()) return;
+                user1 = reader.GetString(0);
+                user2 = reader.GetString(1);
+            }
+
+            bool IsMember(string email) =>
+                string.Equals(email.Trim(), user1, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(email.Trim(), user2, StringComparison.OrdinalIgnoreCase);
+
+            List<ChatSession> recipients;
+            List<string> viewers;
+            lock (sessionsLock)
+            {
+                recipients = sessions.Where(s => IsMember(s.Email)).ToList();
+                viewers = recipients.Where(s => s.ConversationId == conversationId)
+                    .Select(s => s.Email.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            }
+
+            foreach (string viewer in viewers)
+                MarkRead(conversationId, viewer, messageId);
+            foreach (var recipient in recipients)
+                recipient.Send(line);
         }
 
         private string RegisterAccount(RegistrationRequest request)
@@ -528,18 +605,36 @@ namespace Server
             var contacts = new List<ContactResponse>();
             using var con = new SqlConnection(DbConnectionString);
             using var cmd = new SqlCommand("""
-                SELECT t.username, t.email
+                SELECT t.username, t.email, c.conversation_id,
+                       lm.message_text, lm.file_id, lm.sender_email, lm.sent_at,
+                       ISNULL(unread.cnt, 0)
                 FROM dbo.Friendships AS f
                 JOIN dbo.TaiKhoan AS t
                   ON t.email = CASE
                        WHEN f.user1_email = @email THEN f.user2_email
                        ELSE f.user1_email
                      END
+                LEFT JOIN dbo.Conversations AS c
+                  ON (c.id_user1 = @email AND c.id_user2 = t.email)
+                  OR (c.id_user1 = t.email AND c.id_user2 = @email)
+                OUTER APPLY (
+                    SELECT TOP 1 m.message_text, m.file_id, m.sender_email, m.sent_at
+                    FROM dbo.ConversationMessages AS m
+                    WHERE m.conversation_id = c.conversation_id
+                    ORDER BY m.message_id DESC) AS lm
+                OUTER APPLY (
+                    SELECT COUNT(*) AS cnt
+                    FROM dbo.ConversationMessages AS m
+                    WHERE m.conversation_id = c.conversation_id
+                      AND m.sender_email <> @email
+                      AND m.message_id > ISNULL((
+                          SELECT r.last_read_message_id FROM dbo.ConversationReads AS r
+                          WHERE r.conversation_id = c.conversation_id AND r.user_email = @email), 0)) AS unread
                 WHERE f.friendship_status = 'Accepted'
                   AND (f.user1_email = @email OR f.user2_email = @email)
-                ORDER BY t.username, t.email;
+                ORDER BY CASE WHEN lm.sent_at IS NULL THEN 1 ELSE 0 END, lm.sent_at DESC, t.username, t.email;
                 """, con);
-            cmd.Parameters.Add("@email", SqlDbType.NVarChar, 320).Value = email;
+            cmd.Parameters.Add("@email", SqlDbType.NVarChar, 320).Value = email.Trim();
             con.Open();
             using var reader = cmd.ExecuteReader();
             while (reader.Read())
@@ -547,7 +642,13 @@ namespace Server
                 contacts.Add(new ContactResponse
                 {
                     Username = reader.IsDBNull(0) ? "" : reader.GetString(0).Trim(),
-                    Email = reader.IsDBNull(1) ? "" : reader.GetString(1).Trim()
+                    Email = reader.IsDBNull(1) ? "" : reader.GetString(1).Trim(),
+                    ConversationId = reader.IsDBNull(2) ? null : reader.GetInt32(2),
+                    LastText = reader.IsDBNull(3) ? null : reader.GetString(3),
+                    LastIsFile = !reader.IsDBNull(4),
+                    LastSenderEmail = reader.IsDBNull(5) ? null : reader.GetString(5).Trim(),
+                    LastAt = reader.IsDBNull(6) ? null : DateTime.SpecifyKind(reader.GetDateTime(6), DateTimeKind.Utc),
+                    UnreadCount = reader.GetInt32(7)
                 });
             }
             return contacts;
@@ -765,10 +866,14 @@ namespace Server
             var messages = new List<MessageResponse>();
             using var con = new SqlConnection(DbConnectionString);
             using var cmd = new SqlCommand("""
-                SELECT m.sender_email, m.message_text, m.file_id, f.file_size
-                FROM dbo.ConversationMessages AS m
-                LEFT JOIN dbo.ConversationFiles AS f ON f.file_id = m.file_id
-                WHERE m.conversation_id = @id ORDER BY m.message_id;
+                SELECT x.sender_email, x.message_text, x.file_id, x.file_size, x.sent_at
+                FROM (
+                    SELECT TOP 100 m.message_id, m.sender_email, m.message_text, m.file_id, f.file_size, m.sent_at
+                    FROM dbo.ConversationMessages AS m
+                    LEFT JOIN dbo.ConversationFiles AS f ON f.file_id = m.file_id
+                    WHERE m.conversation_id = @id
+                    ORDER BY m.message_id DESC) AS x
+                ORDER BY x.message_id;
                 """, con);
             cmd.Parameters.Add("@id", SqlDbType.Int).Value = conversationId;
             con.Open();
@@ -780,7 +885,8 @@ namespace Server
                     SenderEmail = reader.GetString(0),
                     MessageText = reader.GetString(1),
                     FileId = reader.IsDBNull(2) ? null : reader.GetString(2),
-                    FileSize = reader.IsDBNull(3) ? 0 : reader.GetInt64(3)
+                    FileSize = reader.IsDBNull(3) ? 0 : reader.GetInt64(3),
+                    SentAt = DateTime.SpecifyKind(reader.GetDateTime(4), DateTimeKind.Utc)
                 });
             }
             return messages;
@@ -852,6 +958,12 @@ namespace Server
             public ContactResponse() { }
             public string Username { get; set; } = "";
             public string Email { get; set; } = "";
+            public int? ConversationId { get; set; }
+            public string? LastText { get; set; }
+            public bool LastIsFile { get; set; }
+            public string? LastSenderEmail { get; set; }
+            public DateTime? LastAt { get; set; }
+            public int UnreadCount { get; set; }
         }
 
         private sealed class ProfileResponse
@@ -870,6 +982,7 @@ namespace Server
             public string MessageText { get; set; } = "";
             public string? FileId { get; set; }
             public long FileSize { get; set; }
+            public DateTime SentAt { get; set; }
         }
 
         private sealed class FileUploadRequest : Credentials
@@ -963,6 +1076,16 @@ namespace Server
                         file_size BIGINT NOT NULL,
                         uploaded_at DATETIME2 NOT NULL
                             CONSTRAINT DF_ConversationFiles_UploadedAt DEFAULT SYSUTCDATETIME()
+                    );
+                END;
+                IF OBJECT_ID(N'dbo.ConversationReads', N'U') IS NULL
+                BEGIN
+                    CREATE TABLE dbo.ConversationReads
+                    (
+                        conversation_id INT NOT NULL,
+                        user_email NVARCHAR(320) NOT NULL,
+                        last_read_message_id BIGINT NOT NULL,
+                        CONSTRAINT PK_ConversationReads PRIMARY KEY (conversation_id, user_email)
                     );
                 END;
                 IF COL_LENGTH(N'dbo.ConversationMessages', N'file_id') IS NULL
@@ -1077,54 +1200,23 @@ namespace Server
         }
 
         // Lưu tin nhắn vào database.
-        private void SaveMessage(int id, string email, string message)
+        private (long MessageId, DateTime SentAt) SaveMessage(int id, string email, string message)
         {
             using var con = new SqlConnection(DbConnectionString);
             con.Open();
             using var tx = con.BeginTransaction();
-
-            using (var insert = new SqlCommand("""
-                INSERT INTO dbo.ConversationMessages
-                    (conversation_id, sender_email, message_text)
+            using var cmd = new SqlCommand("""
+                UPDATE dbo.Conversations SET messages = @message WHERE conversation_id = @id;
+                INSERT INTO dbo.ConversationMessages (conversation_id, sender_email, message_text)
+                OUTPUT inserted.message_id, inserted.sent_at
                 VALUES (@id, @email, @message);
-                """, con, tx))
-            {
-                insert.Parameters.Add("@id", SqlDbType.Int).Value = id;
-                insert.Parameters.Add("@email", SqlDbType.NVarChar, 320).Value = email;
-                insert.Parameters.Add("@message", SqlDbType.NVarChar).Value = message;
-                insert.ExecuteNonQuery();
-            }
-
-            using (var update = new SqlCommand("""
-                UPDATE dbo.Conversations SET messages = @message
-                WHERE conversation_id = @id;
-                """, con, tx))
-            {
-                update.Parameters.Add("@id", SqlDbType.Int).Value = id;
-                update.Parameters.Add("@message", SqlDbType.NVarChar).Value = message;
-                update.ExecuteNonQuery();
-            }
-
+                """, con, tx);
+            cmd.Parameters.Add("@id", SqlDbType.Int).Value = id;
+            cmd.Parameters.Add("@email", SqlDbType.NVarChar, 320).Value = email;
+            cmd.Parameters.Add("@message", SqlDbType.NVarChar).Value = message;
+            var result = ReadInserted(cmd);
             tx.Commit();
-        }
-
-        // Chuyển tin tới client đang ở cùng phòng.
-        private void BroadcastToConversation(int id, string line)
-        {
-            List<ChatSession> recipients;
-
-            lock (sessionsLock)
-            {
-                if (!activeRooms.TryGetValue(id, out ActiveRoom? room))
-                    return;
-
-                recipients = sessions
-                    .Where(s => s.ConversationId == id && room.HasParticipant(s.Email))
-                    .ToList();
-            }
-
-            foreach (var recipient in recipients)
-                recipient.Send(line);
+            return result;
         }
 
         // Hiển thị trạng thái hoặc tin nhắn trên giao diện server.
