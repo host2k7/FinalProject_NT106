@@ -364,7 +364,9 @@ namespace Server
 
             // Chỉ giữ tên file, bỏ mọi đường dẫn client gửi lên.
             string name = Path.GetFileName(req.FileName.Trim());
-            if (name.Length == 0 || name.Length > 255) { writer.WriteLine("ERR|INVALID_INPUT"); return; }
+            // Ký tự điều khiển (\n...) trong tên sẽ chèn được dòng lệnh giả vào kết nối chat của người nhận.
+            if (name.Length == 0 || name.Length > 255 || name.Any(char.IsControl))
+            { writer.WriteLine("ERR|INVALID_INPUT"); return; }
             if (req.Size <= 0 || req.Size > FileFraming.MaxFileSize) { writer.WriteLine("ERR|INVALID_SIZE"); return; }
 
             string email = req.Email.Trim();

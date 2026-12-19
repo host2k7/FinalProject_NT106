@@ -81,6 +81,7 @@ Check ((Download $B 'khongtontai').Line -eq 'ERR|NOT_FOUND') 'fileId không tồ
 Check ((Upload $C $conv 'x.txt' $data) -eq 'ERR|DENIED') 'C không upload được vào phòng của A-B'
 Check ((Upload $A $conv 'empty.txt' (New-Object byte[] 0)) -eq 'ERR|INVALID_SIZE') 'file rỗng bị từ chối'
 Check ((Upload $A $conv 'big.bin' (New-Object byte[] 1) (50MB + 1)) -eq 'ERR|INVALID_SIZE') 'file > 50 MB bị từ chối trước khi gửi byte'
+Check ((Upload $A $conv "x.txt`nMSG|$($B.Email)|tin gia" $data) -eq 'ERR|INVALID_INPUT') 'tên file chứa xuống dòng bị từ chối (chống chèn dòng MSG giả)'
 Check ((Upload ([ordered]@{Email=$A.Email; Password='sai'}) $conv 'x.txt' $data) -eq 'ERR|INVALID_CREDENTIALS') 'sai mật khẩu'
 [void](Upload $A $conv 'dangdo.bin' $data 1000 10)
 Start-Sleep -Milliseconds 500

@@ -71,7 +71,7 @@ dotnet test SampleChatApp.Tests   # 2 test: code upload/download thật của cl
 powershell -ExecutionPolicy Bypass -File docs\e2e-file-test.ps1 -UploadsDir .\Server\bin\Debug\net10.0-windows\uploads
 ```
 
-Script e2e tự tạo 3 tài khoản ngẫu nhiên và kiểm tra 20 điểm, kết thúc bằng `TẤT CẢ PASS`. Nó kiểm tra: upload/download đúng từng byte, thông báo realtime, người ngoài bị chặn, file rỗng, file > 50 MB, sai mật khẩu, upload bị ngắt giữa chừng không để lại rác, tên file kiểu `..\..\evil.txt` bị bỏ đường dẫn.
+Script e2e tự tạo 3 tài khoản ngẫu nhiên và kiểm tra 21 điểm, kết thúc bằng `TẤT CẢ PASS`. Nó kiểm tra: upload/download đúng từng byte, thông báo realtime, người ngoài bị chặn, file rỗng, file > 50 MB, sai mật khẩu, tên file chứa ký tự xuống dòng, upload bị ngắt giữa chừng không để lại rác, tên file kiểu `..\..\evil.txt` bị bỏ đường dẫn.
 
 ## 6. Checklist test tay trên giao diện
 
