@@ -1,25 +1,33 @@
 {
   "Version": 1,
-  "WorkspaceRootPath": "D:\\NT106\\\u0110\u1ED3 \u00E1n\\SampleChatApp\\SampleChatApp\\",
+  "WorkspaceRootPath": "D:\\NT106\\Final_Project\\SampleChatApp\\SampleChatApp\\",
   "Documents": [
     {
-      "AbsoluteMoniker": "D:0:0:{5B79B021-23F1-5F31-9065-608FFECE2C35}|SampleChatApp.csproj|d:\\nt106\\\u0111\u1ED3 \u00E1n\\samplechatapp\\samplechatapp\\thongtintaikhoan.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}",
-      "RelativeMoniker": "D:0:0:{5B79B021-23F1-5F31-9065-608FFECE2C35}|SampleChatApp.csproj|solutionrelative:thongtintaikhoan.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}"
+      "AbsoluteMoniker": "D:0:0:{E42596AB-FD34-8D67-1BB1-71C7AFE9411C}|..\\..\\Server\\Server.csproj|d:\\nt106\\final_project\\server\\server.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}"
     },
     {
-      "AbsoluteMoniker": "D:0:0:{5B79B021-23F1-5F31-9065-608FFECE2C35}|SampleChatApp.csproj|d:\\nt106\\\u0111\u1ED3 \u00E1n\\samplechatapp\\samplechatapp\\main.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}",
-      "RelativeMoniker": "D:0:0:{5B79B021-23F1-5F31-9065-608FFECE2C35}|SampleChatApp.csproj|solutionrelative:main.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}"
+      "AbsoluteMoniker": "D:0:0:{5B79B021-23F1-5F31-9065-608FFECE2C35}|SampleChatApp.csproj|d:\\nt106\\final_project\\samplechatapp\\samplechatapp\\friendrequests.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}",
+      "RelativeMoniker": "D:0:0:{5B79B021-23F1-5F31-9065-608FFECE2C35}|SampleChatApp.csproj|solutionrelative:friendrequests.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}"
     },
     {
-      "AbsoluteMoniker": "D:0:0:{5B79B021-23F1-5F31-9065-608FFECE2C35}|SampleChatApp.csproj|D:\\NT106\\\u0110\u1ED3 \u00E1n\\SampleChatApp\\SampleChatApp\\main.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}|Form",
+      "AbsoluteMoniker": "D:0:0:{5B79B021-23F1-5F31-9065-608FFECE2C35}|SampleChatApp.csproj|d:\\nt106\\final_project\\samplechatapp\\samplechatapp\\friendrequests.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}|Form",
+      "RelativeMoniker": "D:0:0:{5B79B021-23F1-5F31-9065-608FFECE2C35}|SampleChatApp.csproj|solutionrelative:friendrequests.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}|Form"
+    },
+    {
+      "AbsoluteMoniker": "D:0:0:{5B79B021-23F1-5F31-9065-608FFECE2C35}|SampleChatApp.csproj|d:\\nt106\\final_project\\samplechatapp\\samplechatapp\\start.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}",
+      "RelativeMoniker": "D:0:0:{5B79B021-23F1-5F31-9065-608FFECE2C35}|SampleChatApp.csproj|solutionrelative:start.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}"
+    },
+    {
+      "AbsoluteMoniker": "D:0:0:{5B79B021-23F1-5F31-9065-608FFECE2C35}|SampleChatApp.csproj|d:\\nt106\\final_project\\samplechatapp\\samplechatapp\\main.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}|Form",
       "RelativeMoniker": "D:0:0:{5B79B021-23F1-5F31-9065-608FFECE2C35}|SampleChatApp.csproj|solutionrelative:main.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}|Form"
     },
     {
-      "AbsoluteMoniker": "D:0:0:{5B79B021-23F1-5F31-9065-608FFECE2C35}|SampleChatApp.csproj|D:\\NT106\\\u0110\u1ED3 \u00E1n\\SampleChatApp\\SampleChatApp\\thongtintaikhoan.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}|Form",
-      "RelativeMoniker": "D:0:0:{5B79B021-23F1-5F31-9065-608FFECE2C35}|SampleChatApp.csproj|solutionrelative:thongtintaikhoan.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}|Form"
+      "AbsoluteMoniker": "D:0:0:{5B79B021-23F1-5F31-9065-608FFECE2C35}|SampleChatApp.csproj|d:\\nt106\\final_project\\samplechatapp\\samplechatapp\\main.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}",
+      "RelativeMoniker": "D:0:0:{5B79B021-23F1-5F31-9065-608FFECE2C35}|SampleChatApp.csproj|solutionrelative:main.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}"
     },
     {
-      "AbsoluteMoniker": "D:0:0:{E42596AB-FD34-8D67-1BB1-71C7AFE9411C}|..\\..\\Server\\Server.csproj|d:\\nt106\\\u0111\u1ED3 \u00E1n\\server\\server.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}"
+      "AbsoluteMoniker": "D:0:0:{5B79B021-23F1-5F31-9065-608FFECE2C35}|SampleChatApp.csproj|d:\\nt106\\final_project\\samplechatapp\\samplechatapp\\thongtintaikhoan.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}",
+      "RelativeMoniker": "D:0:0:{5B79B021-23F1-5F31-9065-608FFECE2C35}|SampleChatApp.csproj|solutionrelative:thongtintaikhoan.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}"
     }
   ],
   "DocumentGroupContainers": [
@@ -29,17 +37,17 @@
       "DocumentGroups": [
         {
           "DockedWidth": 241,
-          "SelectedChildIndex": 1,
+          "SelectedChildIndex": 5,
           "Children": [
             {
               "$type": "Document",
-              "DocumentIndex": 1,
+              "DocumentIndex": 5,
               "Title": "Main.cs",
-              "DocumentMoniker": "D:\\NT106\\\u0110\u1ED3 \u00E1n\\SampleChatApp\\SampleChatApp\\Main.cs",
+              "DocumentMoniker": "D:\\NT106\\Final_Project\\SampleChatApp\\SampleChatApp\\Main.cs",
               "RelativeDocumentMoniker": "Main.cs",
-              "ToolTip": "D:\\NT106\\\u0110\u1ED3 \u00E1n\\SampleChatApp\\SampleChatApp\\Main.cs",
+              "ToolTip": "D:\\NT106\\Final_Project\\SampleChatApp\\SampleChatApp\\Main.cs",
               "RelativeToolTip": "Main.cs",
-              "ViewState": "AgIAAAAAAAAAAAAAAAAAAP4AAAAHAAAAAAAAAA==",
+              "ViewState": "AgIAAMkAAAAAAAAAAAAAAN0AAABQAAAAAAAAAA==",
               "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.000738|",
               "WhenOpened": "2026-10-20T14:30:46.258Z",
               "IsPinned": true,
@@ -47,50 +55,78 @@
             },
             {
               "$type": "Document",
-              "DocumentIndex": 0,
-              "Title": "Thongtintaikhoan.cs",
-              "DocumentMoniker": "D:\\NT106\\\u0110\u1ED3 \u00E1n\\SampleChatApp\\SampleChatApp\\Thongtintaikhoan.cs",
-              "RelativeDocumentMoniker": "Thongtintaikhoan.cs",
-              "ToolTip": "D:\\NT106\\\u0110\u1ED3 \u00E1n\\SampleChatApp\\SampleChatApp\\Thongtintaikhoan.cs",
-              "RelativeToolTip": "Thongtintaikhoan.cs",
-              "ViewState": "AgIAAAAAAAAAAAAAAAAAADsAAAAAAAAAAAAAAA==",
+              "DocumentIndex": 4,
+              "Title": "Main.cs [Design]",
+              "DocumentMoniker": "D:\\NT106\\Final_Project\\SampleChatApp\\SampleChatApp\\Main.cs",
+              "RelativeDocumentMoniker": "Main.cs",
+              "ToolTip": "D:\\NT106\\Final_Project\\SampleChatApp\\SampleChatApp\\Main.cs [Design]",
+              "RelativeToolTip": "Main.cs [Design]",
               "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.000738|",
-              "WhenOpened": "2026-10-25T13:15:02.931Z",
+              "WhenOpened": "2026-12-19T12:48:12.275Z",
+              "EditorCaption": " [Design]"
+            },
+            {
+              "$type": "Document",
+              "DocumentIndex": 1,
+              "Title": "friendrequests.cs",
+              "DocumentMoniker": "D:\\NT106\\Final_Project\\SampleChatApp\\SampleChatApp\\friendrequests.cs",
+              "RelativeDocumentMoniker": "friendrequests.cs",
+              "ToolTip": "D:\\NT106\\Final_Project\\SampleChatApp\\SampleChatApp\\friendrequests.cs",
+              "RelativeToolTip": "friendrequests.cs",
+              "ViewState": "AgIAAA0BAAAAAAAAAAAQwCIBAAAnAAAAAAAAAA==",
+              "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.000738|",
+              "WhenOpened": "2026-12-19T12:50:33.894Z",
               "EditorCaption": ""
             },
             {
               "$type": "Document",
               "DocumentIndex": 2,
-              "Title": "Main.cs [Design]",
-              "DocumentMoniker": "D:\\NT106\\\u0110\u1ED3 \u00E1n\\SampleChatApp\\SampleChatApp\\Main.cs",
-              "RelativeDocumentMoniker": "Main.cs",
-              "ToolTip": "D:\\NT106\\\u0110\u1ED3 \u00E1n\\SampleChatApp\\SampleChatApp\\Main.cs [Design]",
-              "RelativeToolTip": "Main.cs [Design]",
+              "Title": "friendrequests.cs [Design]",
+              "DocumentMoniker": "D:\\NT106\\Final_Project\\SampleChatApp\\SampleChatApp\\friendrequests.cs",
+              "RelativeDocumentMoniker": "friendrequests.cs",
+              "ToolTip": "D:\\NT106\\Final_Project\\SampleChatApp\\SampleChatApp\\friendrequests.cs [Design]",
+              "RelativeToolTip": "friendrequests.cs [Design]",
               "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.000738|",
-              "WhenOpened": "2026-10-25T09:19:53.51Z"
+              "WhenOpened": "2026-12-19T13:24:03.035Z",
+              "EditorCaption": " [Design]"
             },
             {
               "$type": "Document",
               "DocumentIndex": 3,
-              "Title": "Thongtintaikhoan.cs [Design]",
-              "DocumentMoniker": "D:\\NT106\\\u0110\u1ED3 \u00E1n\\SampleChatApp\\SampleChatApp\\Thongtintaikhoan.cs",
-              "RelativeDocumentMoniker": "Thongtintaikhoan.cs",
-              "ToolTip": "D:\\NT106\\\u0110\u1ED3 \u00E1n\\SampleChatApp\\SampleChatApp\\Thongtintaikhoan.cs [Design]",
-              "RelativeToolTip": "Thongtintaikhoan.cs [Design]",
+              "Title": "Start.cs",
+              "DocumentMoniker": "D:\\NT106\\Final_Project\\SampleChatApp\\SampleChatApp\\Start.cs",
+              "RelativeDocumentMoniker": "Start.cs",
+              "ToolTip": "D:\\NT106\\Final_Project\\SampleChatApp\\SampleChatApp\\Start.cs",
+              "RelativeToolTip": "Start.cs",
+              "ViewState": "AgIAAAQAAAAAAAAAAAAAAKQAAAA9AAAAAAAAAA==",
               "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.000738|",
-              "WhenOpened": "2026-10-25T13:13:09.633Z"
+              "WhenOpened": "2026-12-18T20:22:40.319Z",
+              "EditorCaption": ""
             },
             {
               "$type": "Document",
-              "DocumentIndex": 4,
+              "DocumentIndex": 0,
               "Title": "Server.cs",
-              "DocumentMoniker": "D:\\NT106\\\u0110\u1ED3 \u00E1n\\Server\\Server.cs",
+              "DocumentMoniker": "D:\\NT106\\Final_Project\\Server\\Server.cs",
               "RelativeDocumentMoniker": "..\\..\\Server\\Server.cs",
-              "ToolTip": "D:\\NT106\\\u0110\u1ED3 \u00E1n\\Server\\Server.cs",
+              "ToolTip": "D:\\NT106\\Final_Project\\Server\\Server.cs",
               "RelativeToolTip": "..\\..\\Server\\Server.cs",
-              "ViewState": "AgIAAAAAAAAAAAAAAAAAAA4AAABHAAAAAAAAAA==",
+              "ViewState": "AgIAAEwAAAAAAAAAAAAAAIsAAAAAAAAAAAAAAA==",
               "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.000738|",
-              "WhenOpened": "2026-10-25T11:05:28.902Z"
+              "WhenOpened": "2026-12-18T20:16:20.921Z",
+              "EditorCaption": ""
+            },
+            {
+              "$type": "Document",
+              "DocumentIndex": 6,
+              "Title": "Thongtintaikhoan.cs",
+              "DocumentMoniker": "D:\\NT106\\Final_Project\\SampleChatApp\\SampleChatApp\\Thongtintaikhoan.cs",
+              "RelativeDocumentMoniker": "Thongtintaikhoan.cs",
+              "ToolTip": "D:\\NT106\\Final_Project\\SampleChatApp\\SampleChatApp\\Thongtintaikhoan.cs",
+              "RelativeToolTip": "Thongtintaikhoan.cs",
+              "ViewState": "AgIAAAAAAAAAAAAAAAAAAAgAAAAvAAAAAAAAAA==",
+              "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.000738|",
+              "WhenOpened": "2026-10-25T13:15:02.931Z"
             }
           ]
         }

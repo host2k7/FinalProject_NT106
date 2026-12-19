@@ -14,7 +14,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("SampleChatApp")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+f00cf00f04e397f72c751596c8f1179de6b8ec37")]
 [assembly: System.Reflection.AssemblyProductAttribute("SampleChatApp")]
 [assembly: System.Reflection.AssemblyTitleAttribute("SampleChatApp")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

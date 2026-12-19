@@ -1,7 +1,7 @@
-using Microsoft.Data.SqlClient;
-using System.Collections.Specialized;
-using System.Data;
 using System.Drawing;
+using System.Net.Sockets;
+using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace SampleChatApp
@@ -12,9 +12,6 @@ namespace SampleChatApp
         {
             InitializeComponent();
         }
-
-        //Conect database
-        string connectstring = "Data Source=(localdb)\\MSSQLLocalDB;Initial Catalog=SampleDatabase;Integrated Security=True";
 
         private void loginformbtn_Click(object sender, EventArgs e)
         {
@@ -48,27 +45,6 @@ namespace SampleChatApp
             return Regex.IsMatch(email, pattern);
         }
 
-        // Check email da ton tai hay chua
-        public bool UsedEmail(SqlConnection con, string email)
-        {
-            string check_email_query = "select * from TaiKhoan where Email = @Email";
-            SqlCommand checkemail = new SqlCommand(check_email_query, con);
-            checkemail.Parameters.AddWithValue("@Email", email);
-            con.Open();
-
-            using (SqlDataReader reader = checkemail.ExecuteReader())
-            {
-                if (reader.Read())
-                {
-                    con.Close();
-                    return true;
-                }
-            }
-
-            con.Close();
-            return false;
-        }
-
         private void AllClear()
         {
             name_regis_txt.Clear();
@@ -81,53 +57,38 @@ namespace SampleChatApp
             passtxtbox.Clear();
         }
 
-        public void LoginCheck(SqlConnection con, string email, string pass_login)
+        public void LoginCheck(string email, string pass_login)
         {
-            string q = "select password from TaiKhoan where email = @email";
-            SqlCommand cmd = new SqlCommand(q, con);
-            cmd.Parameters.AddWithValue("email", email);
-
             try
             {
-                con.Open();
-
-                using (SqlDataReader reader = cmd.ExecuteReader())
+                string response = ServerApi.Send("LOGIN", new CredentialsPayload
                 {
-                    if (reader.Read())
-                    {
-                        string pass = reader["password"].ToString();
-                        if (pass == pass_login)
-                        {
-                            AllClear();
-                            MessageBox.Show("Login Successfully!");
-                            Main mainmenu = new Main(this, email);
-                            this.Hide();
-                            mainmenu.ShowDialog();
-                        }
-                        else
-                        {
-                            MessageBox.Show("Incorrect Password");
-                        }
-                    }
-                    else
-                    {
-                        MessageBox.Show("Email isnt registered yet");
-                    }
+                    Email = email,
+                    Password = pass_login
+                });
+
+                if (response == "OK|LOGIN")
+                {
+                    AllClear();
+                    MessageBox.Show("Login Successfully!");
+                    Main mainmenu = new Main(this, email, pass_login);
+                    this.Hide();
+                    mainmenu.ShowDialog();
                 }
+                else if (response == "ERR|INVALID_CREDENTIALS")
+                    MessageBox.Show("Email hoặc mật khẩu không chính xác.");
+                else
+                    MessageBox.Show("Server không xử lý được yêu cầu đăng nhập: " + response);
             }
-            catch (Exception ex)
+            catch
             {
-                MessageBox.Show("Cant connect to Database server, please retry in a few minutes");
+                MessageBox.Show("Không kết nối được tới server. Hãy kiểm tra IP public, cổng 9999 và trạng thái server.");
             }
         }
 
         private void regisbtn_Click(object sender, EventArgs e)
         {
             // hovaten email password username nametag
-            SqlConnection con = new SqlConnection(connectstring);
-            string q = "insert into TaiKhoan(hovaten,email,password,username,nametag)values(@hovaten,@email,@password,@username,@nametag)";
-            SqlCommand cmd = new SqlCommand(q, con);
-
             string hovaten_regis = name_regis_txt.Text.Trim();
             string email_regis = email_regis_txt.Text.Trim();
             string password_regis = pass_regis_txt.Text.Trim();
@@ -137,49 +98,36 @@ namespace SampleChatApp
 
             if (IsValidEmail(email_regis) && Checkpass(password_regis, confirm_pass_regis))
             {
-                bool check_email = UsedEmail(con, email_regis);
-
-                if (!check_email)
+                try
                 {
-                    cmd.Parameters.AddWithValue("hovaten", hovaten_regis);
-                    cmd.Parameters.AddWithValue("email", email_regis);
-                    cmd.Parameters.AddWithValue("password", password_regis);
-                    cmd.Parameters.AddWithValue("username", username_regis);
-                    cmd.Parameters.AddWithValue("nametag", nametag_regis);
-
-                    try
+                    string response = ServerApi.Send("REGISTER", new RegistrationPayload
                     {
-                        con.Open();
-                        cmd.ExecuteNonQuery();
+                        FullName = hovaten_regis,
+                        Email = email_regis,
+                        Password = password_regis,
+                        Username = username_regis,
+                        Nametag = nametag_regis
+                    });
+
+                    if (response == "OK|REGISTERED")
+                    {
                         AllClear();
                         MessageBox.Show("Registration Successfully");
                     }
-                    catch (SqlException ex)
+                    else if (response == "ERR|ALREADY_USED")
                     {
-                        if (ex.Number == 2627 || ex.Number == 2601)
-                        {
-                            MessageBox.Show("Tên người dùng và Nametag đã có người sử dụng, yêu cầu đổi một trong 2 để có thể đăng ký");
-                        }
-                        else
-                        {
-                            // Bắt các lỗi SQL khác (ví dụ: mất mạng, sai tên bảng, v.v.)
-                            MessageBox.Show("Lỗi cơ sở dữ liệu: " + ex.Message, "Lỗi", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                        }
+                        MessageBox.Show("Email, username hoặc nametag đã được sử dụng.");
                     }
-                    catch (Exception ex)
+                    else
                     {
-                        // Bắt các lỗi chung chung của C# (không phải lỗi SQL)
-                        MessageBox.Show("Đã xảy ra lỗi không xác định: " + ex.Message, "Lỗi", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                    }
-
-                    finally
-                    {
-                        if (con.State == ConnectionState.Open) con.Close();
+                        MessageBox.Show("Server không tạo được tài khoản: " + response,
+                            "Lỗi đăng ký", MessageBoxButtons.OK, MessageBoxIcon.Error);
                     }
                 }
-                else
+                catch
                 {
-                    MessageBox.Show("Used Email, please Login");
+                    MessageBox.Show("Không kết nối được tới server. Hãy kiểm tra IP public, cổng 9999 và trạng thái server.",
+                        "Lỗi kết nối", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 }
             }
             else
@@ -195,8 +143,7 @@ namespace SampleChatApp
             string pass_login = passtxtbox.Text.Trim();
             if (IsValidEmail(email_login) || email_login == "admin")
             {
-                SqlConnection con = new SqlConnection(connectstring);
-                LoginCheck(con, email_login, pass_login);
+                LoginCheck(email_login, pass_login);
             }
             else
             {
@@ -208,5 +155,50 @@ namespace SampleChatApp
         {
 
         }
+    }
+
+    // Chỉnh sửa địa chỉ IP máy ảo VM tại đây
+    internal static class ServerApi
+    {
+        internal const string Host = "IP public của máy ảo";
+        internal const int Port = 9999;
+
+        internal static string EncodePayload(object value) =>
+            Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(value, value.GetType()));
+
+        internal static T DecodeData<T>(string response)
+        {
+            if (!response.StartsWith("DATA|", StringComparison.Ordinal))
+                throw new InvalidDataException("Server không trả dữ liệu hợp lệ: " + response);
+
+            byte[] json = Convert.FromBase64String(response[5..]);
+            return JsonSerializer.Deserialize<T>(json)
+                ?? throw new InvalidDataException("Server trả dữ liệu rỗng.");
+        }
+
+        internal static string Send(string command, object payload)
+        {
+            using var client = new TcpClient();
+            client.Connect(Host, Port);
+            using NetworkStream stream = client.GetStream();
+            using var reader = new StreamReader(stream, Encoding.UTF8, false, 1024, leaveOpen: true);
+            using var writer = new StreamWriter(stream, new UTF8Encoding(false)) { AutoFlush = true };
+
+            writer.WriteLine(command + "|" + EncodePayload(payload));
+            return reader.ReadLine() ?? "ERR|NO_RESPONSE";
+        }
+    }
+
+    internal class CredentialsPayload
+    {
+        public string Email { get; set; } = "";
+        public string Password { get; set; } = "";
+    }
+
+    internal sealed class RegistrationPayload : CredentialsPayload
+    {
+        public string FullName { get; set; } = "";
+        public string Username { get; set; } = "";
+        public string Nametag { get; set; } = "";
     }
 }

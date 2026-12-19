@@ -1,5 +1,4 @@
 using System;
-using System.Data;
 using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
@@ -8,7 +7,6 @@ using System.Net.Sockets;
 using System.Text;
 using System.Threading;
 using System.Windows.Forms;
-using Microsoft.Data.SqlClient;
 
 namespace SampleChatApp
 {
@@ -16,8 +14,7 @@ namespace SampleChatApp
     {
         private readonly Start startmenu;
         private readonly string email_login;
-        private readonly string connectstring =
-            "Data Source=(localdb)\\MSSQLLocalDB;Initial Catalog=SampleDatabase;Integrated Security=True";
+        private readonly string password_login;
         private readonly ListBox contactListBox = new();
         private readonly List<ContactItem> allContacts = new();
         private readonly Label contactHeader = new();
@@ -30,12 +27,13 @@ namespace SampleChatApp
         private int? currentConversationId;
 
         // Khởi tạo form và cấu hình các sự kiện giao diện.
-        public Main(Start startmenu, string email_login)
+        public Main(Start startmenu, string email_login, string password_login)
         {
             InitializeComponent();
             ApplyDiscordTheme();
             this.startmenu = startmenu;
             this.email_login = email_login;
+            this.password_login = password_login;
             clienttxtbox.KeyDown += clienttxtbox_KeyDown;
             // Tìm kiếm bằng nút kính lúp hoặc phím Enter.
             timkiemicon.Click += timkiemicon_Click;
@@ -123,88 +121,39 @@ namespace SampleChatApp
         // Chuẩn bị database, tải liên hệ và kết nối server.
         private void Main_Load(object sender, EventArgs e)
         {
-            EnsureChatTables();
-
-            using (var con = new SqlConnection(connectstring))
-            using (var cmd = new SqlCommand(
-                "SELECT email FROM TaiKhoan WHERE email = @email", con))
-            {
-                cmd.Parameters.Add("@email", SqlDbType.NVarChar, 320).Value = email_login;
-                con.Open();
-                if (cmd.ExecuteScalar() == null)
-                {
-                    MessageBox.Show("Không tìm thấy tài khoản đang đăng nhập trong database.");
-                    return;
-                }
-            }
-
-            LoadContacts();
             ConnectToChatServer();
-        }
+            if (chatSocket?.Connected != true)
+                return;
 
-        // Tạo các bảng chat nếu chúng chưa tồn tại.
-        private void EnsureChatTables()
-        {
-            const string sql = """
-                IF OBJECT_ID(N'dbo.Conversations', N'U') IS NULL
-                BEGIN
-                    CREATE TABLE dbo.Conversations
-                    (
-                        conversation_id INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
-                        id_user1 NVARCHAR(320) NOT NULL,
-                        id_user2 NVARCHAR(320) NOT NULL,
-                        gmail_user1 NVARCHAR(320) NOT NULL,
-                        gmail_user2 NVARCHAR(320) NOT NULL,
-                        messages NVARCHAR(MAX) NULL,
-                        CONSTRAINT UQ_Conversations_UserPair UNIQUE (id_user1, id_user2)
-                    );
-                END;
-                IF OBJECT_ID(N'dbo.ConversationMessages', N'U') IS NULL
-                BEGIN
-                    CREATE TABLE dbo.ConversationMessages
-                    (
-                        message_id BIGINT IDENTITY(1,1) NOT NULL PRIMARY KEY,
-                        conversation_id INT NOT NULL,
-                        sender_email NVARCHAR(320) NOT NULL,
-                        message_text NVARCHAR(MAX) NOT NULL,
-                        sent_at DATETIME2 NOT NULL
-                            CONSTRAINT DF_ConversationMessages_SentAt DEFAULT SYSUTCDATETIME(),
-                        CONSTRAINT FK_ConversationMessages_Conversations
-                            FOREIGN KEY (conversation_id)
-                            REFERENCES dbo.Conversations(conversation_id)
-                    );
-                END;
-                """;
-            using var con = new SqlConnection(connectstring);
-            using var cmd = new SqlCommand(sql, con);
-            con.Open();
-            cmd.ExecuteNonQuery();
+            try
+            {
+                LoadContacts();
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show("Không tải được danh bạ từ database online: " + ex.Message,
+                    "Lỗi server", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
         }
 
         // Tải username và email một lần để tìm kiếm trên danh sách liên hệ.
         private void LoadContacts()
         {
-            allContacts.Clear();
-            const string sql =
-                "SELECT username, email FROM TaiKhoan WHERE email <> @email ORDER BY username, email";
-
-            using var con = new SqlConnection(connectstring);
-            using var cmd = new SqlCommand(sql, con);
-            cmd.Parameters.Add("@email", SqlDbType.NVarChar, 320).Value = email_login;
-            con.Open();
-
-            using var reader = cmd.ExecuteReader();
-            while (reader.Read())
+            string response = ServerApi.Send("CONTACTS", new CredentialsPayload
             {
-                string username = reader.IsDBNull(0) ? "" : reader.GetString(0).Trim();
-                string email = reader.IsDBNull(1) ? "" : reader.GetString(1).Trim();
+                Email = email_login,
+                Password = password_login
+            });
+            List<ContactPayload> contacts = ServerApi.DecodeData<List<ContactPayload>>(response);
 
-                if (email.Length > 0)
-                {
-                    // Nếu thiếu username thì vẫn hiện liên hệ bằng email.
-                    string displayName = string.IsNullOrWhiteSpace(username) ? email : username;
-                    allContacts.Add(new ContactItem(username, displayName, email));
-                }
+            allContacts.Clear();
+            foreach (ContactPayload contact in contacts)
+            {
+                string username = contact.Username.Trim();
+                string email = contact.Email.Trim();
+                if (email.Length == 0) continue;
+                string displayName = string.IsNullOrWhiteSpace(username) ? email : username;
+                allContacts.Add(new ContactItem(username, displayName, email));
             }
 
             RefreshContactList("");
@@ -238,7 +187,7 @@ namespace SampleChatApp
             contactListBox.EndUpdate();
         }
 
-        // Thực hiện tìm kiếm khi người dùng bấm biểu tượng kính lúp.
+        // Thực hiện tìm kiếm
         private void timkiemicon_Click(object? sender, EventArgs e)
         {
             RefreshContactList(timkiemtxtbox.Text.Trim());
@@ -277,49 +226,31 @@ namespace SampleChatApp
         // Tìm conversation của hai email hoặc tạo mới.
         private int GetOrCreateConversation(string firstEmail, string secondEmail)
         {
-            // Dùng email làm ID vì code hiện chưa cho thấy khóa ID riêng trong TaiKhoan.
-            string user1 = string.Compare(firstEmail, secondEmail,
-                StringComparison.OrdinalIgnoreCase) <= 0 ? firstEmail : secondEmail;
-            string user2 = string.Equals(user1, firstEmail,
-                StringComparison.OrdinalIgnoreCase) ? secondEmail : firstEmail;
-
-            const string sql = """
-                DECLARE @id INT;
-                SELECT @id = conversation_id FROM dbo.Conversations
-                WHERE id_user1 = @user1 AND id_user2 = @user2;
-                IF @id IS NULL
-                BEGIN
-                    INSERT INTO dbo.Conversations
-                        (id_user1, id_user2, gmail_user1, gmail_user2, messages)
-                    VALUES (@user1, @user2, @user1, @user2, NULL);
-                    SET @id = CONVERT(INT, SCOPE_IDENTITY());
-                END;
-                SELECT @id;
-                """;
-            using var con = new SqlConnection(connectstring);
-            using var cmd = new SqlCommand(sql, con);
-            cmd.Parameters.Add("@user1", SqlDbType.NVarChar, 320).Value = user1;
-            cmd.Parameters.Add("@user2", SqlDbType.NVarChar, 320).Value = user2;
-            con.Open();
-            return Convert.ToInt32(cmd.ExecuteScalar());
+            string response = ServerApi.Send("GETCONV", new ConversationPayload
+            {
+                Email = firstEmail,
+                Password = password_login,
+                OtherEmail = secondEmail
+            });
+            if (response.StartsWith("CONV|", StringComparison.Ordinal) &&
+                int.TryParse(response.AsSpan(5), out int id))
+                return id;
+            throw new InvalidOperationException("Server không tạo được conversation: " + response);
         }
 
         // Tải lịch sử tin nhắn của conversation.
         private void LoadConversationMessages(int conversationId)
         {
+            string response = ServerApi.Send("HISTORY", new HistoryPayload
+            {
+                Email = email_login,
+                Password = password_login,
+                ConversationId = conversationId
+            });
+            List<MessagePayload> messages = ServerApi.DecodeData<List<MessagePayload>>(response);
             chatview.Items.Clear();
-            const string sql = """
-                SELECT sender_email, message_text
-                FROM dbo.ConversationMessages
-                WHERE conversation_id = @id ORDER BY message_id;
-                """;
-            using var con = new SqlConnection(connectstring);
-            using var cmd = new SqlCommand(sql, con);
-            cmd.Parameters.Add("@id", SqlDbType.Int).Value = conversationId;
-            con.Open();
-            using var reader = cmd.ExecuteReader();
-            while (reader.Read())
-                AddMessage($"{reader.GetString(0)}: {reader.GetString(1)}");
+            foreach (MessagePayload message in messages)
+                AddMessage($"{message.SenderEmail}: {message.MessageText}");
         }
 
         // Kết nối client tới server chat.
@@ -329,12 +260,18 @@ namespace SampleChatApp
             {
                 var socket = new Socket(AddressFamily.InterNetwork,
                     SocketType.Stream, ProtocolType.Tcp);
-                socket.Connect(new IPEndPoint(IPAddress.Loopback, 9999));
+                socket.Connect(ServerApi.Host, ServerApi.Port);
                 chatSocket = socket;
                 var stream = new NetworkStream(socket, ownsSocket: false);
                 chatReader = new StreamReader(stream, Encoding.UTF8, false, 1024, leaveOpen: true);
                 chatWriter = new StreamWriter(stream, new UTF8Encoding(false)) { AutoFlush = true };
-                SendServerCommand($"AUTH|{email_login}");
+                SendServerCommand("AUTH|" + ServerApi.EncodePayload(new CredentialsPayload
+                {
+                    Email = email_login,
+                    Password = password_login
+                }));
+                if (chatReader.ReadLine() != "OK|AUTH")
+                    throw new InvalidOperationException("Server từ chối đăng nhập socket.");
                 new Thread(ReceiveMessages) { IsBackground = true }.Start();
             }
             catch
@@ -450,7 +387,7 @@ namespace SampleChatApp
         // Mở cửa sổ thông tin tài khoản.
         private void avatarpic_Click(object sender, EventArgs e)
         {
-            using var thongtin = new Thongtintaikhoan(email_login);
+            using var thongtin = new Thongtintaikhoan(email_login, password_login);
             thongtin.ShowDialog();
         }
 
@@ -471,10 +408,51 @@ namespace SampleChatApp
             public override string ToString() => DisplayName;
         }
 
+        private sealed class ContactPayload
+        {
+            public ContactPayload() { }
+            public string Username { get; set; } = "";
+            public string Email { get; set; } = "";
+        }
+
+        private sealed class ConversationPayload : CredentialsPayload
+        {
+            public string OtherEmail { get; set; } = "";
+        }
+
+        private sealed class HistoryPayload : CredentialsPayload
+        {
+            public int ConversationId { get; set; }
+        }
+
+        private sealed class MessagePayload
+        {
+            public MessagePayload() { }
+            public string SenderEmail { get; set; } = "";
+            public string MessageText { get; set; } = "";
+        }
+
         // Xử lý sự kiện vẽ panel chat.
         private void chatpanel_Paint(object sender, PaintEventArgs e) { }
         // Xử lý sự kiện tải UserControl.
         private void userControl11_Load(object sender, EventArgs e) { }
+
+        private void pictureBox4_Click(object sender, EventArgs e)
+        {
+            using var requestForm = new friendrequests(email_login, password_login);
+            requestForm.ShowDialog(this);
+
+            // Sau khi chấp nhận lời mời, tải lại để người bạn mới xuất hiện ngay.
+            try
+            {
+                LoadContacts();
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show("Không tải lại được danh sách bạn bè: " + ex.Message,
+                    "Lỗi server", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
     }
 }
 
