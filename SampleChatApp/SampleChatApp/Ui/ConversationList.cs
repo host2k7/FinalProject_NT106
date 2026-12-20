@@ -1,0 +1,196 @@
+using System.Drawing;
+using System.Drawing.Drawing2D;
+
+namespace SampleChatApp.Ui
+{
+    // Một dòng trong danh sách = một người bạn. Tên thuộc tính trùng JSON của lệnh CONTACTS.
+    internal sealed class ConversationItem
+    {
+        public string Username { get; set; } = "";
+        public string Email { get; set; } = "";
+        public int? ConversationId { get; set; }
+        public string? LastText { get; set; }
+        public bool LastIsFile { get; set; }
+        public string? LastSenderEmail { get; set; }
+        public DateTime? LastAt { get; set; }
+        public int UnreadCount { get; set; }
+
+        public string DisplayName => string.IsNullOrWhiteSpace(Username) ? Email : Username;
+        public override string ToString() => DisplayName; // UI Automation đọc tên này
+    }
+
+    // Danh sách cuộc trò chuyện kiểu Messenger: avatar, tên, tin cuối, giờ, huy hiệu chưa đọc.
+    internal sealed class ConversationList : ListBox
+    {
+        private readonly List<ConversationItem> all = new();
+        private string filter = "";
+        private int hoverIndex = -1;
+        private bool rebuilding;
+
+        public string MyEmail { get; set; } = "";
+        public ConversationItem? Selected => SelectedItem as ConversationItem;
+
+        public ConversationList()
+        {
+            DrawMode = DrawMode.OwnerDrawFixed;
+            ItemHeight = 64;
+            BorderStyle = BorderStyle.None;
+            IntegralHeight = false;
+            BackColor = Theme.List;
+            ForeColor = Theme.Text;
+            Font = Theme.Body;
+            SetStyle(ControlStyles.OptimizedDoubleBuffer, true);
+        }
+
+        // Đổi thứ tự/lọc lại không được coi là người dùng chọn cuộc trò chuyện khác.
+        protected override void OnSelectedIndexChanged(EventArgs e)
+        {
+            if (!rebuilding) base.OnSelectedIndexChanged(e);
+        }
+
+        public void SetItems(IEnumerable<ConversationItem> items)
+        {
+            string? selectedEmail = Selected?.Email;
+            all.Clear();
+            all.AddRange(items);
+            Rebuild(selectedEmail);
+        }
+
+        public void ApplyFilter(string usernameFilter)
+        {
+            filter = usernameFilter.Trim();
+            Rebuild(Selected?.Email);
+        }
+
+        public ConversationItem? FindByConversation(int conversationId) =>
+            all.FirstOrDefault(i => i.ConversationId == conversationId);
+
+        public ConversationItem? FindByEmail(string email) =>
+            all.FirstOrDefault(i => string.Equals(i.Email, email.Trim(), StringComparison.OrdinalIgnoreCase));
+
+        // Cập nhật dòng theo tin mới và đưa lên đầu. false = chưa có conversation này trong danh sách.
+        public bool ApplyPush(PushMessage p, bool isOpen)
+        {
+            ConversationItem? item = FindByConversation(p.ConversationId);
+            if (item == null) return false;
+
+            item.LastText = p.Text;
+            item.LastIsFile = p.FileId != null;
+            item.LastSenderEmail = p.SenderEmail;
+            item.LastAt = p.SentAtUtc;
+            bool mine = string.Equals(p.SenderEmail.Trim(), MyEmail.Trim(), StringComparison.OrdinalIgnoreCase);
+            if (!isOpen && !mine) item.UnreadCount++;
+
+            all.Remove(item);
+            all.Insert(0, item);
+            Rebuild(Selected?.Email);
+            return true;
+        }
+
+        public void MarkRead(int conversationId)
+        {
+            ConversationItem? item = FindByConversation(conversationId);
+            if (item == null || item.UnreadCount == 0) return;
+            item.UnreadCount = 0;
+            Invalidate();
+        }
+
+        private void Rebuild(string? selectedEmail)
+        {
+            rebuilding = true;
+            try
+            {
+                BeginUpdate();
+                base.Items.Clear();
+                foreach (var item in all)
+                    if (filter.Length == 0 || item.Username.Contains(filter, StringComparison.OrdinalIgnoreCase))
+                        base.Items.Add(item);
+                if (base.Items.Count == 0)
+                    base.Items.Add(all.Count == 0 ? "Chưa có bạn bè. Bấm biểu tượng kết bạn để thêm." : "Không tìm thấy username phù hợp.");
+                if (selectedEmail != null)
+                {
+                    int idx = base.Items.Cast<object>().ToList().FindIndex(o =>
+                        o is ConversationItem c && string.Equals(c.Email, selectedEmail, StringComparison.OrdinalIgnoreCase));
+                    SelectedIndex = idx;
+                }
+                EndUpdate();
+            }
+            finally { rebuilding = false; }
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            int idx = IndexFromPoint(e.Location);
+            if (idx != hoverIndex) { hoverIndex = idx; Invalidate(); }
+            base.OnMouseMove(e);
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            hoverIndex = -1;
+            Invalidate();
+            base.OnMouseLeave(e);
+        }
+
+        protected override void OnDrawItem(DrawItemEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            using (var bg = new SolidBrush(Theme.List)) g.FillRectangle(bg, e.Bounds);
+            if (e.Index < 0 || e.Index >= base.Items.Count) return;
+
+            if (base.Items[e.Index] is not ConversationItem item)
+            {
+                var r = Rectangle.Inflate(e.Bounds, -16, 0);
+                TextRenderer.DrawText(g, base.Items[e.Index]?.ToString(), Theme.Small, r, Theme.Faint,
+                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.WordBreak);
+                return;
+            }
+
+            bool selected = (e.State & DrawItemState.Selected) != 0;
+            bool unread = item.UnreadCount > 0;
+            var row = new Rectangle(e.Bounds.X + 8, e.Bounds.Y + 2, e.Bounds.Width - 16, e.Bounds.Height - 4);
+            if (selected || e.Index == hoverIndex)
+            {
+                using var path = Theme.Rounded(row, 6);
+                using var brush = new SolidBrush(selected ? Theme.Selected : Theme.Hover);
+                g.FillPath(brush, path);
+            }
+
+            var avatar = new Rectangle(row.X + 8, row.Y + (row.Height - 40) / 2, 40, 40);
+            Theme.DrawAvatar(g, avatar, item.DisplayName, item.Email);
+
+            int textLeft = avatar.Right + 12;
+            string time = item.LastAt is DateTime at ? ChatFormat.ListTime(at, DateTime.Now) : "";
+            Size timeSize = TextRenderer.MeasureText(time, Theme.Small);
+            int timeLeft = row.Right - 10 - timeSize.Width;
+
+            Color nameColor = unread || selected ? Theme.Text : Theme.Muted;
+            var nameRect = new Rectangle(textLeft, row.Y + 10, timeLeft - textLeft - 6, 22);
+            TextRenderer.DrawText(g, item.DisplayName, unread ? Theme.Bold : Theme.Body, nameRect, nameColor,
+                TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            TextRenderer.DrawText(g, time, Theme.Small, new Point(timeLeft, row.Y + 13), unread ? Theme.Text : Theme.Faint);
+
+            string badge = ChatFormat.Badge(item.UnreadCount);
+            int previewRight = row.Right - 10;
+            if (badge.Length > 0)
+            {
+                using var badgeFont = new Font("Segoe UI Semibold", 8F);
+                Size bs = TextRenderer.MeasureText(badge, badgeFont);
+                var pill = new Rectangle(row.Right - 10 - Math.Max(20, bs.Width + 8), row.Y + 34, Math.Max(20, bs.Width + 8), 18);
+                using (var path = Theme.Rounded(pill, 9))
+                using (var brush = new SolidBrush(Theme.Danger))
+                    g.FillPath(brush, path);
+                TextRenderer.DrawText(g, badge, badgeFont, pill, Color.White,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+                previewRight = pill.Left - 6;
+            }
+
+            string preview = ChatFormat.Preview(item.LastText, item.LastIsFile, item.LastSenderEmail, MyEmail);
+            using var previewFont = new Font(unread ? "Segoe UI Semibold" : "Segoe UI", 9F);
+            TextRenderer.DrawText(g, preview, previewFont,
+                new Rectangle(textLeft, row.Y + 34, previewRight - textLeft, 20), unread ? Theme.Text : Theme.Faint,
+                TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+        }
+    }
+}

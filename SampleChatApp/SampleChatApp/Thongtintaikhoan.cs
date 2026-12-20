@@ -1,4 +1,6 @@
+using SampleChatApp.Ui;
 using System;
+using System.Drawing;
 using System.Windows.Forms;
 
 namespace SampleChatApp
@@ -13,6 +15,22 @@ namespace SampleChatApp
             InitializeComponent();
             this.email_login = email_login;
             this.password_login = password_login;
+
+            Text = "Thông tin tài khoản";
+            Theme.StyleForm(this);
+            tennguoidung.Font = Theme.Title;
+            tennguoidung.ForeColor = Theme.Text;
+            foreach (Label value in new[] { usernamethongtin, emailthongtin, tagnamethongtin })
+            {
+                value.ForeColor = Theme.Text;
+                value.Font = Theme.Body;
+            }
+            foreach (Label caption in new[] { label1, label2, label3 })
+            {
+                caption.ForeColor = Theme.Faint;
+                caption.Font = new Font("Segoe UI Semibold", 8.5F);
+            }
+            panelthongtin.BackColor = Theme.List;
         }
 
         private void Thongtintaikhoan_Load(object sender, EventArgs e)

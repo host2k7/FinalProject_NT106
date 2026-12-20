@@ -6,6 +6,8 @@
     <Nullable>enable</Nullable>
     <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>enable</ImplicitUsings>
+    <!-- Control tự viết trong Ui/ chỉ tạo bằng code, không qua Designer. -->
+    <NoWarn>$(NoWarn);WFO1000</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
@@ -24,7 +26,14 @@
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="Mammoth" Version="1.13.0" />
     <PackageReference Include="Microsoft.Data.SqlClient" Version="7.1.1" />
+    <InternalsVisibleTo Include="SampleChatApp.Tests" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\Server\FileFraming.cs" Link="FileFraming.cs" />
   </ItemGroup>
 
 </Project>

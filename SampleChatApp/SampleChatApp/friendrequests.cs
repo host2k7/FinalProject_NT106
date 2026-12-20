@@ -1,3 +1,4 @@
+using SampleChatApp.Ui;
 using System.Drawing;
 using System.Windows.Forms;
 
@@ -17,6 +18,17 @@ namespace SampleChatApp
             this.email_login = email_login;
             this.password_login = password_login;
             requestsFlow.SizeChanged += (_, _) => ResizeRequestRows();
+
+            Text = "Bạn bè";
+            Theme.StyleForm(this);
+            titleLabel.ForeColor = Theme.Text;
+            titleLabel.Font = Theme.Title;
+            titleLabel.Padding = new Padding(16, 0, 0, 0);
+            loimoi_btn.Text = "Thêm bạn";
+            loimoi_btn.Bounds = new Rectangle(ClientSize.Width - 124, 9, 108, 30);
+            loimoi_btn.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            Theme.StylePrimary(loimoi_btn);
+            loimoi_btn.BringToFront();
         }
 
         private async void friendrequests_Load(object? sender, EventArgs e)
@@ -76,9 +88,9 @@ namespace SampleChatApp
                 Height = 66,
                 ColumnCount = 3,
                 RowCount = 1,
-                Padding = new Padding(6),
-                Margin = new Padding(4, 5, 4, 5),
-                BackColor = Color.FromArgb(43, 45, 49)
+                Padding = new Padding(8),
+                Margin = new Padding(4, 4, 4, 4),
+                BackColor = Theme.List
             };
             row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 54));
             row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 23));
@@ -113,6 +125,10 @@ namespace SampleChatApp
                 BackColor = Color.White
             };
             rejectButton.FlatAppearance.BorderSize = 0;
+            Theme.StylePrimary(acceptButton);
+            Theme.StyleSecondary(rejectButton);
+            senderLabel.ForeColor = Theme.Text;
+            senderLabel.Font = Theme.Bold;
 
             acceptButton.Click += async (_, _) =>
                 await RespondToRequestAsync(request, row, accept: true);
@@ -307,6 +323,18 @@ namespace SampleChatApp
             panel.Controls.Add(sendButton);
             panel.Controls.Add(backButton);
             Controls.Add(panel);
+
+            panel.BackColor = Theme.Chat;
+            heading.Font = Theme.Title;
+            heading.ForeColor = Theme.Text;
+            foreach (Label l in new[] { usernameLabel, nametagLabel }) { l.ForeColor = Theme.Muted; l.Font = Theme.Bold; }
+            Theme.StyleInput(usernameBox);
+            Theme.StyleInput(nametagBox);
+            sendButton.Text = "Gửi lời mời";
+            sendButton.Width = 120;
+            backButton.Left = sendButton.Right + 10;
+            Theme.StylePrimary(sendButton);
+            Theme.StyleSecondary(backButton);
         }
 
         private async Task SendFriendRequestAsync(Button sendButton)
