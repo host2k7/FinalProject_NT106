@@ -3,7 +3,15 @@ using System.Drawing.Drawing2D;
 
 namespace SampleChatApp.Ui
 {
-    // Một dòng trong danh sách = một người bạn. Tên thuộc tính trùng JSON của lệnh CONTACTS.
+    // Thành viên của một phòng chat nhóm (JSON của lệnh CONTACTS).
+    internal sealed class GroupMember
+    {
+        public string Email { get; set; } = "";
+        public string Username { get; set; } = "";
+    }
+
+    // Một dòng trong danh sách = một người bạn hoặc một phòng chat nhóm (IsGroup).
+    // Tên thuộc tính trùng JSON của lệnh CONTACTS. Với nhóm: Username = tên nhóm, Email = "group:<id>".
     internal sealed class ConversationItem
     {
         public string Username { get; set; } = "";
@@ -14,6 +22,8 @@ namespace SampleChatApp.Ui
         public string? LastSenderEmail { get; set; }
         public DateTime? LastAt { get; set; }
         public int UnreadCount { get; set; }
+        public bool IsGroup { get; set; }
+        public List<GroupMember>? Members { get; set; }
 
         public string DisplayName => string.IsNullOrWhiteSpace(Username) ? Email : Username;
         public override string ToString() => DisplayName; // UI Automation đọc tên này
@@ -64,6 +74,32 @@ namespace SampleChatApp.Ui
 
         public ConversationItem? FindByConversation(int conversationId) =>
             all.FirstOrDefault(i => i.ConversationId == conversationId);
+
+        // Chọn cuộc trò chuyện theo id (vd. nhóm vừa tạo); phát SelectedIndexChanged như người dùng bấm.
+        public bool SelectConversation(int conversationId)
+        {
+            int idx = base.Items.Cast<object>().ToList()
+                .FindIndex(o => o is ConversationItem c && c.ConversationId == conversationId);
+            if (idx < 0) return false;
+            SelectedIndex = idx;
+            return true;
+        }
+
+        // Tên một thành viên trong các nhóm (người chưa là bạn thì danh bạ không có).
+        public string? FindMemberName(string email)
+        {
+            string e = email.Trim();
+            foreach (ConversationItem item in all)
+            {
+                GroupMember? m = item.Members?.FirstOrDefault(x =>
+                    string.Equals(x.Email, e, StringComparison.OrdinalIgnoreCase));
+                if (m != null && !string.IsNullOrWhiteSpace(m.Username)) return m.Username;
+            }
+            return null;
+        }
+
+        // Bạn bè (không tính nhóm) để chọn khi tạo nhóm.
+        public IReadOnlyList<ConversationItem> Friends() => all.Where(i => !i.IsGroup).ToList();
 
         public ConversationItem? FindByEmail(string email) =>
             all.FirstOrDefault(i => string.Equals(i.Email, email.Trim(), StringComparison.OrdinalIgnoreCase));

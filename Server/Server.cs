@@ -101,6 +101,7 @@ namespace Server
                         "Chưa cấu hình CHATAPP_SQL_CONNECTION.");
 
                 EnsureChatTables();
+                EnsureGroupTables();
 
                 server = new Socket(AddressFamily.InterNetwork,
                     SocketType.Stream, ProtocolType.Tcp);
@@ -188,15 +189,15 @@ namespace Server
                     if (line.StartsWith("JOIN|", StringComparison.Ordinal) &&
                         int.TryParse(line.AsSpan(5), out int conversationId))
                     {
-                        if (TryGetConversationParticipants(
-                            conversationId, session.Email, out string user1, out string user2))
+                        if (TryGetConversationMembers(
+                            conversationId, session.Email, out List<string> members))
                         {
                             bool created = false;
                             lock (sessionsLock)
                             {
                                 if (!activeRooms.ContainsKey(conversationId))
                                 {
-                                    activeRooms[conversationId] = new ActiveRoom(user1, user2);
+                                    activeRooms[conversationId] = new ActiveRoom(members);
                                     created = true;
                                 }
                                 session.ConversationId = conversationId;
@@ -246,7 +247,7 @@ namespace Server
 
                     AddMessage($"{session.Email} đã ngắt kết nối.");
                     foreach (int roomId in removedRooms)
-                        AddMessage($"Conversation {roomId}: phòng chat đã đóng vì cả hai user đều thoát app.");
+                        AddMessage($"Conversation {roomId}: phòng chat đã đóng vì mọi thành viên đều thoát app.");
                 }
                 try { client.Close(); } catch { }
             }
@@ -276,8 +277,11 @@ namespace Server
                         Credentials request = DecodePayload<Credentials>(payload);
                         if (!ValidateCredentials(request.Email, request.Password))
                             return "ERR|INVALID_CREDENTIALS";
-                        return EncodeData(GetContacts(request.Email));
+                        return EncodeData(GetAllContacts(request.Email));
                     }
+
+                    case "GROUP_CREATE":
+                        return HandleGroupCreate(payload);
 
                     case "FRIEND_REQUESTS":
                     {
@@ -484,42 +488,6 @@ namespace Server
             cmd.Parameters.Add("@upTo", SqlDbType.BigInt).Value = (object?)upToMessageId ?? DBNull.Value;
             con.Open();
             cmd.ExecuteNonQuery();
-        }
-
-        // Gửi tin tới MỌI session của hai thành viên (để cập nhật danh sách/chưa đọc),
-        // session nào đang mở đúng conversation thì tin đó tính là đã đọc.
-        private void PushToParticipants(int conversationId, long messageId, string line)
-        {
-            string user1, user2;
-            using (var con = new SqlConnection(DbConnectionString))
-            using (var cmd = new SqlCommand(
-                "SELECT gmail_user1, gmail_user2 FROM dbo.Conversations WHERE conversation_id = @c;", con))
-            {
-                cmd.Parameters.Add("@c", SqlDbType.Int).Value = conversationId;
-                con.Open();
-                using var reader = cmd.ExecuteReader();
-                if (!reader.Read()) return;
-                user1 = reader.GetString(0);
-                user2 = reader.GetString(1);
-            }
-
-            bool IsMember(string email) =>
-                string.Equals(email.Trim(), user1, StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(email.Trim(), user2, StringComparison.OrdinalIgnoreCase);
-
-            List<ChatSession> recipients;
-            List<string> viewers;
-            lock (sessionsLock)
-            {
-                recipients = sessions.Where(s => IsMember(s.Email)).ToList();
-                viewers = recipients.Where(s => s.ConversationId == conversationId)
-                    .Select(s => s.Email.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-            }
-
-            foreach (string viewer in viewers)
-                MarkRead(conversationId, viewer, messageId);
-            foreach (var recipient in recipients)
-                recipient.Send(line);
         }
 
         private string RegisterAccount(RegistrationRequest request)
@@ -964,6 +932,15 @@ namespace Server
             public string? LastSenderEmail { get; set; }
             public DateTime? LastAt { get; set; }
             public int UnreadCount { get; set; }
+            public bool IsGroup { get; set; }
+            public List<GroupMemberResponse>? Members { get; set; }
+        }
+
+        private sealed class GroupMemberResponse
+        {
+            public GroupMemberResponse() { }
+            public string Email { get; set; } = "";
+            public string Username { get; set; } = "";
         }
 
         private sealed class ProfileResponse
@@ -1108,97 +1085,6 @@ namespace Server
             return Convert.ToInt32(cmd.ExecuteScalar()) > 0;
         }
 
-        // Lấy hai thành viên và kiểm tra quyền tham gia.
-        private bool TryGetConversationParticipants(
-            int id, string email, out string user1, out string user2)
-        {
-            const string sql = """
-                SELECT c.gmail_user1, c.gmail_user2
-                FROM dbo.Conversations AS c
-                WHERE c.conversation_id = @id
-                  AND (c.gmail_user1 = @email OR c.gmail_user2 = @email)
-                  AND EXISTS
-                  (
-                      SELECT 1
-                      FROM dbo.Friendships AS f
-                      WHERE f.friendship_status = 'Accepted'
-                        AND (
-                            (f.user1_email = c.gmail_user1 AND f.user2_email = c.gmail_user2)
-                            OR
-                            (f.user1_email = c.gmail_user2 AND f.user2_email = c.gmail_user1)
-                        )
-                  );
-                """;
-
-            using var con = new SqlConnection(DbConnectionString);
-            using var cmd = new SqlCommand(sql, con);
-            cmd.Parameters.Add("@id", SqlDbType.Int).Value = id;
-            cmd.Parameters.Add("@email", SqlDbType.NVarChar, 320).Value = email.Trim();
-            con.Open();
-
-            using var reader = cmd.ExecuteReader();
-            if (reader.Read())
-            {
-                user1 = reader.GetString(0);
-                user2 = reader.GetString(1);
-                return string.Equals(user1, email, StringComparison.OrdinalIgnoreCase) ||
-                       string.Equals(user2, email, StringComparison.OrdinalIgnoreCase);
-            }
-
-            user1 = "";
-            user2 = "";
-            return false;
-        }
-
-        // Chạy khi đã giữ sessionsLock. Phòng chỉ hết hạn khi không còn app
-        // nào đang kết nối dưới danh tính của cả hai người tham gia.
-        // Xóa phòng khi cả hai user đều offline.
-        private List<int> RemoveInactiveRoomsLocked()
-        {
-            var removed = new List<int>();
-            foreach (var pair in activeRooms.ToArray())
-            {
-                bool user1Online = sessions.Any(s =>
-                    string.Equals(s.Email, pair.Value.User1, StringComparison.OrdinalIgnoreCase));
-                bool user2Online = sessions.Any(s =>
-                    string.Equals(s.Email, pair.Value.User2, StringComparison.OrdinalIgnoreCase));
-
-                if (!user1Online && !user2Online)
-                {
-                    activeRooms.Remove(pair.Key);
-                    removed.Add(pair.Key);
-                }
-            }
-            return removed;
-        }
-        // Kiểm tra user có thuộc conversation hay không.
-        private bool CanJoinConversation(int id, string email)
-        {
-            const string sql = """
-                SELECT COUNT(1)
-                FROM dbo.Conversations AS c
-                WHERE c.conversation_id = @id
-                  AND (c.gmail_user1 = @email OR c.gmail_user2 = @email)
-                  AND EXISTS
-                  (
-                      SELECT 1
-                      FROM dbo.Friendships AS f
-                      WHERE f.friendship_status = 'Accepted'
-                        AND (
-                            (f.user1_email = c.gmail_user1 AND f.user2_email = c.gmail_user2)
-                            OR
-                            (f.user1_email = c.gmail_user2 AND f.user2_email = c.gmail_user1)
-                        )
-                  );
-                """;
-            using var con = new SqlConnection(DbConnectionString);
-            using var cmd = new SqlCommand(sql, con);
-            cmd.Parameters.Add("@id", SqlDbType.Int).Value = id;
-            cmd.Parameters.Add("@email", SqlDbType.NVarChar, 320).Value = email;
-            con.Open();
-            return Convert.ToInt32(cmd.ExecuteScalar()) == 1;
-        }
-
         // Lưu tin nhắn vào database.
         private (long MessageId, DateTime SentAt) SaveMessage(int id, string email, string message)
         {
@@ -1254,25 +1140,6 @@ namespace Server
                 try { session.Socket.Close(); } catch { }
         }
 
-        private sealed class ActiveRoom
-        {
-            public string User1 { get; }
-            public string User2 { get; }
-
-            // Lưu email của hai thành viên trong phòng.
-            public ActiveRoom(string user1, string user2)
-            {
-                User1 = user1;
-                User2 = user2;
-            }
-
-            // Kiểm tra email có thuộc phòng này.
-            public bool HasParticipant(string email)
-            {
-                return string.Equals(User1, email, StringComparison.OrdinalIgnoreCase) ||
-                       string.Equals(User2, email, StringComparison.OrdinalIgnoreCase);
-            }
-        }
         private sealed class ChatSession
         {
             private readonly object writeLock = new();

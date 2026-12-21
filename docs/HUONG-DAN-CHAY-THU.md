@@ -113,6 +113,11 @@ powershell -ExecutionPolicy Bypass -File docs\ui-screenshot.ps1 -Exe .\SampleCha
 | 14 | Gửi file 0 byte / > 50 MB | Báo lỗi, không gửi |
 | 15 | Đóng server giữa lúc đang gửi file lớn | Thẻ đang gửi chuyển đỏ "Gửi file thất bại…" (bấm để đóng), app không treo |
 | 16 | Gửi file tên tiếng Việt có dấu, có khoảng trắng | Tên hiển thị đúng |
+| 17 | alice bấm nút **+** cạnh ô tìm kiếm, đặt tên nhóm, tick bob và carol, bấm *Tạo nhóm* | Nhóm hiện đầu danh sách và tự mở; bob, carol thấy nhóm với tin "Nhóm … đã được tạo." và badge 1 |
+| 18 | Nút *Tạo nhóm* khi chưa nhập tên hoặc mới tick 1 bạn | Nút bị khóa, dòng gợi ý báo cần ít nhất 2 bạn |
+| 19 | bob gửi tin / file vào nhóm | alice và carol nhận ngay, tên người gửi hiển thị là username (kể cả người chưa là bạn của alice) |
+| 20 | dave (không trong nhóm) cố `JOIN` / `HISTORY` / `FILE_GET` với id nhóm | Bị `DENIED` / `ERR|DENIED` |
+| 21 | Đóng rồi mở lại app | Nhóm và lịch sử vẫn còn, badge chưa đọc đúng |
 
 File tạm khi xem/mở nằm ở `%TEMP%\ChatAppPreview\<pid>`, dữ liệu WebView2 ở `%LOCALAPPDATA%\ChatApp\WebView2\<pid>`; app tự dọn khi thoát và khi khởi động lại.
 ## 7. Chạy trên máy ảo / 2 máy khác nhau

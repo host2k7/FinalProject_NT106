@@ -83,12 +83,18 @@ namespace SampleChatApp
             timkiemtxtbox.Anchor = AnchorStyles.Left | AnchorStyles.Top | AnchorStyles.Right;
             RoundedPanel searchHost = (RoundedPanel)Theme.StyleInput(timkiemtxtbox, Theme.Nav);
             searchHost.Padding = new Padding(30, 0, 8, 0);
-            searchHost.Bounds = new Rectangle(12, 12, 232, 32);
+            searchHost.Bounds = new Rectangle(12, 12, 192, 32);
             var searchIcon = Theme.IconButton(Theme.Glyph.Search, "Tìm", 28);
             searchIcon.GlyphSize = 10F;
             searchIcon.Location = new Point(2, 2);
             searchIcon.Click += (_, _) => conversations.ApplyFilter(timkiemtxtbox.Text);
             searchHost.Controls.Add(searchIcon);
+
+            var newGroup = Theme.IconButton(Theme.Glyph.Add, "Tạo nhóm chat", 36);
+            newGroup.Location = new Point(208, 10);
+            newGroup.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            newGroup.Click += async (_, _) => await CreateGroupAsync();
+            timkiem.Controls.Add(newGroup);
 
             var addFriend = Theme.IconButton(Theme.Glyph.AddFriend, "Kết bạn / lời mời kết bạn", 36);
             addFriend.Location = new Point(252, 10);
