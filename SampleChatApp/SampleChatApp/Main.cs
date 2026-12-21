@@ -62,7 +62,7 @@ namespace SampleChatApp
         // Tên hiển thị trong khung chat: username thay cho email.
         private string NameOf(string email) =>
             email == email_login ? (myName.Length > 0 ? myName : "Bạn")
-            : conversations.FindByEmail(email)?.DisplayName ?? email;
+            : conversations.FindByEmail(email)?.DisplayName ?? conversations.FindMemberName(email) ?? email;
 
         private async Task LoadMyNameAsync()
         {
@@ -225,6 +225,57 @@ namespace SampleChatApp
             }
         }
 
+        // Tạo phòng chat nhiều người: chọn tên + bạn bè, server tạo rồi trả CONV|<id>.
+        private async Task CreateGroupAsync()
+        {
+            IReadOnlyList<ConversationItem> friends = conversations.Friends();
+            if (friends.Count < CreateGroupDialog.MinFriends)
+            {
+                MessageBox.Show($"Cần ít nhất {CreateGroupDialog.MinFriends} người bạn để tạo nhóm.", "Tạo nhóm",
+                    MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
+            using var dialog = new CreateGroupDialog(friends);
+            if (dialog.ShowDialog(this) != DialogResult.OK) return;
+
+            var payload = new GroupCreatePayload
+            {
+                Email = email_login,
+                Password = password_login,
+                Title = dialog.GroupTitle,
+                MemberEmails = dialog.SelectedEmails
+            };
+
+            string response;
+            try { response = await Task.Run(() => ServerApi.Send("GROUP_CREATE", payload)); }
+            catch (Exception ex)
+            {
+                MessageBox.Show("Không tạo được nhóm: " + ex.Message, "Tạo nhóm",
+                    MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
+            if (IsDisposed) return;
+
+            if (!response.StartsWith("CONV|", StringComparison.Ordinal) ||
+                !int.TryParse(response.AsSpan(5), out int conversationId))
+            {
+                string error = response switch
+                {
+                    "ERR|INVALID_INPUT" => "Tên nhóm không hợp lệ (1 đến 100 ký tự, không xuống dòng).",
+                    "ERR|INVALID_MEMBER_COUNT" => "Nhóm cần từ 3 đến 50 người, tính cả bạn.",
+                    "ERR|NOT_FRIENDS" => "Chỉ thêm được bạn bè đã chấp nhận vào nhóm.",
+                    "ERR|INVALID_CREDENTIALS" => "Phiên đăng nhập không hợp lệ. Hãy đăng nhập lại.",
+                    _ => "Server không tạo được nhóm: " + response
+                };
+                MessageBox.Show(error, "Tạo nhóm", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            await LoadContactsAsync();
+            conversations.SelectConversation(conversationId); // mở luôn nhóm vừa tạo
+        }
+
         // Enter trong ô tìm kiếm không kêu "bíp".
         private void timkiemtxtbox_KeyDown(object? sender, KeyEventArgs e)
         {
@@ -241,7 +292,9 @@ namespace SampleChatApp
             if (conversations.Selected is not ConversationItem contact) return;
             int version = ++openVersion;
             tenlienhe.Text = contact.DisplayName;
-            clienttxtbox.PlaceholderText = $"Nhắn tin cho @{contact.DisplayName}";
+            clienttxtbox.PlaceholderText = contact.IsGroup
+                ? $"Nhắn tin vào nhóm {contact.DisplayName}"
+                : $"Nhắn tin cho @{contact.DisplayName}";
             // Xóa ngay khung cũ; tin đẩy về trong lúc tải được tính là chưa đọc thay vì vẽ nhầm chỗ.
             currentConversationId = null;
             chatView.EmptyText = "Đang tải…";

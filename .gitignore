@@ -1,0 +1,13 @@
+# .NET build artifacts
+[Bb]in/
+[Oo]bj/
+[Dd]ebug/
+[Rr]elease/
+
+# Visual Studio
+.vs/
+*.suo
+*.user
+
+# Test results
+[Tt]est[Rr]esults/

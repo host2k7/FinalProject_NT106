@@ -294,6 +294,12 @@ namespace SampleChatApp
         public string FileId { get; set; } = "";
     }
 
+    internal sealed class GroupCreatePayload : CredentialsPayload
+    {
+        public string Title { get; set; } = "";
+        public List<string> MemberEmails { get; set; } = new();
+    }
+
     internal sealed class RegistrationPayload : CredentialsPayload
     {
         public string FullName { get; set; } = "";
