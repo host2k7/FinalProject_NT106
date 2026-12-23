@@ -30,6 +30,7 @@
     <PackageReference Include="Microsoft.Data.SqlClient" Version="7.1.1" />
     <InternalsVisibleTo Include="SampleChatApp.Tests" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50" />
+    <PackageReference Include="NAudio" Version="3.4.0" />
   </ItemGroup>
 
   <ItemGroup>

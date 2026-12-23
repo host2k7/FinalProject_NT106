@@ -99,6 +99,7 @@ namespace Server
         }
 
         // nhóm thì phải là thành viên, 1-1 thì như cũ (phải là bạn bè).
+        // Kiểm tra user có thuộc conversation hay không.
         private bool CanJoinConversation(int id, string email)
         {
             const string sql = """
@@ -166,8 +167,28 @@ namespace Server
 
         private sealed class ActiveRoom
         {
+            private readonly HashSet<string> _memberSet;
             public IReadOnlyList<string> Members { get; }
-            public ActiveRoom(IReadOnlyList<string> members) { Members = members; }
+
+            public ActiveRoom(IEnumerable<string> members)
+            {
+                if (members == null)
+                    throw new ArgumentNullException(nameof(members));
+
+                var cleaned = members
+                    .Where(m => !string.IsNullOrWhiteSpace(m))
+                    .Select(m => m.Trim())
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+
+                Members = cleaned.AsReadOnly();
+                _memberSet = new HashSet<string>(cleaned, StringComparer.OrdinalIgnoreCase);
+            }
+
+            public bool HasParticipant(string email)
+            {
+                return !string.IsNullOrWhiteSpace(email) && _memberSet.Contains(email.Trim());
+            }
         }
 
         // Chạy khi đã giữ sessionsLock.

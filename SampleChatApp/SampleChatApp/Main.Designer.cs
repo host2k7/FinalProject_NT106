@@ -43,7 +43,7 @@
             sendbtn = new Button();
             tenlienhevachucnangpanel = new Panel();
             tenlienhe = new Label();
-            pictureBox2 = new PictureBox();
+            callbtn = new PictureBox();
             pictureBox1 = new PictureBox();
             filespic = new PictureBox();
             danhsachvatk = new Panel();
@@ -62,7 +62,7 @@
             doanchatpanel.SuspendLayout();
             textpanel.SuspendLayout();
             tenlienhevachucnangpanel.SuspendLayout();
-            ((System.ComponentModel.ISupportInitialize)pictureBox2).BeginInit();
+            ((System.ComponentModel.ISupportInitialize)callbtn).BeginInit();
             ((System.ComponentModel.ISupportInitialize)pictureBox1).BeginInit();
             ((System.ComponentModel.ISupportInitialize)filespic).BeginInit();
             danhsachvatk.SuspendLayout();
@@ -223,7 +223,7 @@
             tenlienhevachucnangpanel.Anchor = AnchorStyles.None;
             tenlienhevachucnangpanel.BackColor = Color.DeepSkyBlue;
             tenlienhevachucnangpanel.Controls.Add(tenlienhe);
-            tenlienhevachucnangpanel.Controls.Add(pictureBox2);
+            tenlienhevachucnangpanel.Controls.Add(callbtn);
             tenlienhevachucnangpanel.Controls.Add(pictureBox1);
             tenlienhevachucnangpanel.Controls.Add(filespic);
             tenlienhevachucnangpanel.Font = new Font("Segoe UI", 14.25F, FontStyle.Regular, GraphicsUnit.Point, 0);
@@ -243,18 +243,19 @@
             tenlienhe.TabIndex = 4;
             tenlienhe.Text = "Chọn một cuộc trò chuyện";
             // 
-            // pictureBox2
+            // callbtn
             // 
-            pictureBox2.Anchor = AnchorStyles.None;
-            pictureBox2.BackColor = Color.Ivory;
-            pictureBox2.BorderStyle = BorderStyle.FixedSingle;
-            pictureBox2.Image = (Image)resources.GetObject("pictureBox2.Image");
-            pictureBox2.Location = new Point(519, 18);
-            pictureBox2.Name = "pictureBox2";
-            pictureBox2.Size = new Size(37, 34);
-            pictureBox2.SizeMode = PictureBoxSizeMode.StretchImage;
-            pictureBox2.TabIndex = 3;
-            pictureBox2.TabStop = false;
+            callbtn.Anchor = AnchorStyles.None;
+            callbtn.BackColor = Color.Ivory;
+            callbtn.BorderStyle = BorderStyle.FixedSingle;
+            callbtn.Image = (Image)resources.GetObject("callbtn.Image");
+            callbtn.Location = new Point(519, 18);
+            callbtn.Name = "callbtn";
+            callbtn.Size = new Size(37, 34);
+            callbtn.SizeMode = PictureBoxSizeMode.StretchImage;
+            callbtn.TabIndex = 3;
+            callbtn.TabStop = false;
+            callbtn.Click += callbtn_Click;
             // 
             // pictureBox1
             // 
@@ -376,7 +377,7 @@
             textpanel.PerformLayout();
             tenlienhevachucnangpanel.ResumeLayout(false);
             tenlienhevachucnangpanel.PerformLayout();
-            ((System.ComponentModel.ISupportInitialize)pictureBox2).EndInit();
+            ((System.ComponentModel.ISupportInitialize)callbtn).EndInit();
             ((System.ComponentModel.ISupportInitialize)pictureBox1).EndInit();
             ((System.ComponentModel.ISupportInitialize)filespic).EndInit();
             danhsachvatk.ResumeLayout(false);
@@ -396,7 +397,7 @@
         private PictureBox dmpic;
         private PictureBox avatarpic;
         private Panel chatpanel;
-        private PictureBox pictureBox2;
+        private PictureBox callbtn;
         private PictureBox pictureBox1;
         private PictureBox filespic;
         private Panel tenlienhevachucnangpanel;
