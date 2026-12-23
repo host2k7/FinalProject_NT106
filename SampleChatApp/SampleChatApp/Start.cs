@@ -196,7 +196,7 @@ namespace SampleChatApp
     internal static class ServerApi
     {
         internal static readonly string Host =
-            Environment.GetEnvironmentVariable("CHATAPP_HOST") is { Length: > 0 } h ? h : "127.0.0.1";
+            Environment.GetEnvironmentVariable("20.239.126.169") is { Length: > 0 } h ? h : "20.239.126.169";
         internal const int Port = 9999;
 
         // Kết nối riêng: header FILE_UP -> chờ READY -> gửi byte thô -> trả dòng kết quả của server.
@@ -299,7 +299,6 @@ namespace SampleChatApp
         public string Title { get; set; } = "";
         public List<string> MemberEmails { get; set; } = new();
     }
-
     internal sealed class RegistrationPayload : CredentialsPayload
     {
         public string FullName { get; set; } = "";

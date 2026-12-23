@@ -74,7 +74,6 @@ namespace SampleChatApp.Ui
 
         public ConversationItem? FindByConversation(int conversationId) =>
             all.FirstOrDefault(i => i.ConversationId == conversationId);
-
         // Chọn cuộc trò chuyện theo id (vd. nhóm vừa tạo); phát SelectedIndexChanged như người dùng bấm.
         public bool SelectConversation(int conversationId)
         {

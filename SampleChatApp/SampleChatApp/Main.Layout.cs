@@ -18,7 +18,7 @@ namespace SampleChatApp
 
             // Ẩn icon ảnh cũ (đen trên nền trắng ngà), thay bằng icon dạng font.
             foreach (Control old in new Control[] { grouppic, dmpic, avatarpic, logoutpic, settingpic,
-                         pictureBox1, pictureBox2, filespic, timkiemicon, pictureBox4, sendbtn })
+                         pictureBox1, callbtn, filespic, timkiemicon, pictureBox4, sendbtn })
                 old.Visible = false;
 
             LayoutNavigation();
@@ -89,13 +89,11 @@ namespace SampleChatApp
             searchIcon.Location = new Point(2, 2);
             searchIcon.Click += (_, _) => conversations.ApplyFilter(timkiemtxtbox.Text);
             searchHost.Controls.Add(searchIcon);
-
             var newGroup = Theme.IconButton(Theme.Glyph.Add, "Tạo nhóm chat", 36);
             newGroup.Location = new Point(208, 10);
             newGroup.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             newGroup.Click += async (_, _) => await CreateGroupAsync();
             timkiem.Controls.Add(newGroup);
-
             var addFriend = Theme.IconButton(Theme.Glyph.AddFriend, "Kết bạn / lời mời kết bạn", 36);
             addFriend.Location = new Point(252, 10);
             addFriend.Anchor = AnchorStyles.Top | AnchorStyles.Right;
@@ -141,9 +139,19 @@ namespace SampleChatApp
             tenlienhe.Text = "Chọn một cuộc trò chuyện";
 
             int right = tenlienhevachucnangpanel.Width - 16;
-            foreach (var (glyph, tip) in new[] { (Theme.Glyph.Copy, "Sao chép"), (Theme.Glyph.Video, "Gọi video"), (Theme.Glyph.Phone, "Gọi thoại") })
+            var headerButtons = new (string glyph, string tip, Action? onClick)[]
+            {
+                (Theme.Glyph.Copy,  "Sao chép",  null),
+                (Theme.Glyph.Video, "Gọi video", null),
+                (Theme.Glyph.Phone, "Gọi thoại", () => StartVoiceCall())
+            };
+
+            foreach (var (glyph, tip, onClick) in headerButtons)
             {
                 var b = Theme.IconButton(glyph, tip, 36);
+                if (onClick != null)
+                    b.Click += (_, _) => onClick();
+
                 right -= 40;
                 b.Location = new Point(right, 10);
                 b.Anchor = AnchorStyles.Top | AnchorStyles.Right;

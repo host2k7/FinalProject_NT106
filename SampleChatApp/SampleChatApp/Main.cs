@@ -11,10 +11,14 @@ using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 
+// Ban moi
 namespace SampleChatApp
 {
     public partial class Main : Form
     {
+        private readonly Button callButton = new();
+        private VoiceCallController? voiceCall;
+        private VoiceCallForm? voiceCallForm;
         private readonly Start startmenu;
         private readonly string email_login;
         private readonly string password_login;
@@ -43,6 +47,7 @@ namespace SampleChatApp
             FormClosed += Main_FormClosed;
             InitializeContactList();
             InitializeFileControls();
+            InitializeVoiceCall();
             ApplyLayout();
         }
 
@@ -57,6 +62,75 @@ namespace SampleChatApp
             chatView.FileActionRequested += async (file, action) => await HandleFileActionAsync(file, action);
             doanchatpanel.Controls.Add(chatView);
             chatView.BringToFront();
+        }
+
+        private void InitializeVoiceCall()
+        {
+            voiceCall = new VoiceCallController(ServerApi.Host, SendServerCommand, NameOf);
+            voiceCall.StateChanged += OnVoiceCallStateChanged;
+            voiceCall.Notice += msg =>
+            {
+                if (IsDisposed || Disposing) return;
+                if (InvokeRequired && IsHandleCreated)
+                    BeginInvoke(new Action(() => ShowVoiceNotice(msg)));
+                else
+                    ShowVoiceNotice(msg);
+            };
+        }
+
+        private void ShowVoiceNotice(string msg)
+        {
+            if (!IsDisposed && !Disposing)
+                MessageBox.Show(this, msg, "Cuộc gọi thoại", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+
+        private void StartVoiceCall()
+        {
+            if (chatWriter == null || chatSocket?.Connected != true)
+            {
+                MessageBox.Show(this, "Chưa kết nối được đến server.", "Cuộc gọi thoại",
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            if (conversations.Selected is not ConversationItem contact || contact.IsGroup)
+            {
+                MessageBox.Show(this, "Hãy chọn một người bạn để gọi thoại.", "Cuộc gọi thoại",
+                    MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            voiceCall?.StartCall(contact.Email);
+        }
+
+        private void OnVoiceCallStateChanged()
+        {
+            if (IsDisposed || Disposing || voiceCall == null) return;
+            if (InvokeRequired)
+            {
+                if (IsHandleCreated)
+                    BeginInvoke(new Action(OnVoiceCallStateChanged));
+                return;
+            }
+
+            if (voiceCall.State == VoiceCallState.Idle)
+            {
+                voiceCallForm?.CloseFromController();
+                voiceCallForm = null;
+                return;
+            }
+
+            if (voiceCallForm == null || voiceCallForm.IsDisposed)
+            {
+                voiceCallForm = new VoiceCallForm(voiceCall);
+                voiceCallForm.Show(this);
+            }
+            voiceCallForm.SyncUi();
+            if (voiceCall.State == VoiceCallState.Incoming)
+            {
+                if (voiceCallForm.WindowState == FormWindowState.Minimized)
+                    voiceCallForm.WindowState = FormWindowState.Normal;
+                voiceCallForm.BringToFront();
+                voiceCallForm.Activate();
+            }
         }
 
         // Tên hiển thị trong khung chat: username thay cho email.
@@ -275,7 +349,6 @@ namespace SampleChatApp
             await LoadContactsAsync();
             conversations.SelectConversation(conversationId); // mở luôn nhóm vừa tạo
         }
-
         // Enter trong ô tìm kiếm không kêu "bíp".
         private void timkiemtxtbox_KeyDown(object? sender, KeyEventArgs e)
         {
@@ -448,7 +521,12 @@ namespace SampleChatApp
                 {
                     string? line = chatReader.ReadLine();
                     if (line == null) break;
-                    if (ChatFormat.ParsePush(line) is PushMessage push)
+                    if (line.StartsWith("CALL_", StringComparison.Ordinal))
+                    {
+                        if (!IsDisposed && IsHandleCreated)
+                            BeginInvoke(new Action(() => voiceCall?.HandleServerLine(line)));
+                    }
+                    else if (ChatFormat.ParsePush(line) is PushMessage push)
                     {
                         if (!IsDisposed && IsHandleCreated)
                             BeginInvoke(new Action(() => OnPush(push)));
@@ -483,6 +561,7 @@ namespace SampleChatApp
         private void Main_FormClosed(object? sender, FormClosedEventArgs e)
         {
             closing = true;
+            voiceCall?.Dispose();
             try { chatSocket?.Shutdown(SocketShutdown.Both); } catch { }
             try { chatReader?.Dispose(); } catch { }
             try { chatWriter?.Dispose(); } catch { }
@@ -544,6 +623,10 @@ namespace SampleChatApp
 
             // Sau khi chấp nhận lời mời, tải lại để người bạn mới xuất hiện ngay.
             await LoadContactsAsync();
+        }
+
+        private void callbtn_Click(object sender, EventArgs e)
+        {
         }
     }
 }
