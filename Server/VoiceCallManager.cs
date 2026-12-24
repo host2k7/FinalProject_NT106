@@ -1,291 +1,274 @@
-﻿using ChatProtocol;
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Threading;
+using ChatProtocol;
 
 namespace Server
 {
     public sealed record VoiceSession(string Email, object ConnectionKey, Action<string> Send);
 
+    // Quản lý vòng đời cuộc gọi 1-1 và nhóm. Mọi thay đổi trạng thái đi qua gate.
     public sealed class VoiceCallManager : IDisposable
     {
-        private enum CallState { Ringing, InCall }
+        private sealed record Participant(VoiceSession Session, Guid Token);
 
-        private sealed class ActiveCall
+        private sealed class Call
         {
-            public required string CallId { get; init; }
-            public required string CallerEmail { get; init; }
-            public required VoiceSession CallerSession { get; init; }
-            public required string CalleeEmail { get; init; }
-            public VoiceSession? CalleeSession { get; set; }
-            public CallState State { get; set; } = CallState.Ringing;
-            public System.Threading.Timer? RingTimer { get; set; }
+            public string Id { get; } = Guid.NewGuid().ToString("N");
+            public int? GroupId { get; init; }
+            public VoiceSession? Caller { get; init; }
+            public string CalleeEmail { get; init; } = "";
+            public bool Ringing { get; set; }
+            public System.Threading.Timer? Timer { get; set; }
+            public Dictionary<string, Participant> Participants { get; } =
+                new(StringComparer.OrdinalIgnoreCase);
         }
 
-        private static readonly TimeSpan RingTimeout = TimeSpan.FromSeconds(30);
+        private readonly object gate = new();
+        private readonly Dictionary<string, Call> calls = new();
+        private readonly UdpVoiceRelay relay;
+        private readonly Func<string, string, bool> areFriends;
+        private readonly Func<string, IReadOnlyList<VoiceSession>> online;
+        private readonly Func<int, IReadOnlyList<string>> groupMembers;
+        private readonly Action<string> log;
+        private bool disposed;
 
-        private readonly object _lock = new();
-        private readonly Dictionary<string, ActiveCall> _calls = new();
-        private readonly UdpVoiceRelay _relay;
-        private readonly Func<string, string, bool> _areFriends;
-        private readonly Func<string, IReadOnlyList<VoiceSession>> _getOnlineSessions;
-        private readonly Action<string> _log;
-
-        public VoiceCallManager(
-            UdpVoiceRelay relay,
-            Func<string, string, bool> areFriends,
-            Func<string, IReadOnlyList<VoiceSession>> getOnlineSessions,
-            Action<string> log)
+        public VoiceCallManager(UdpVoiceRelay relay, Func<string, string, bool> areFriends,
+            Func<string, IReadOnlyList<VoiceSession>> online,
+            Func<int, IReadOnlyList<string>> groupMembers, Action<string> log)
         {
-            _relay = relay;
-            _areFriends = areFriends;
-            _getOnlineSessions = getOnlineSessions;
-            _log = log;
+            this.relay = relay;
+            this.areFriends = areFriends;
+            this.online = online;
+            this.groupMembers = groupMembers;
+            this.log = log;
         }
+
+        public string? GetGroupCallId(int groupId)
+        {
+            lock (gate) return calls.Values.FirstOrDefault(c => c.GroupId == groupId)?.Id;
+        }
+
+        public bool IsGroupActive(int groupId) => GetGroupCallId(groupId) != null;
 
         public bool HandleCommand(VoiceSession session, string line)
         {
-            if (!line.StartsWith("CALL_", StringComparison.Ordinal))
-                return false;
-
-            int sep = line.IndexOf('|');
-            if (sep <= 0)
+            if (!line.StartsWith("CALL_", StringComparison.Ordinal)) return false;
+            int separator = line.IndexOf('|');
+            if (separator < 0) { Fail(session, "INVALID"); return true; }
+            string command = line[..separator];
+            string argument = line[(separator + 1)..].Trim();
+            switch (command)
             {
-                session.Send($"{VoiceProtocol.EvtFailed}|INVALID");
-                return true;
-            }
-
-            string cmd = line[..sep];
-            string arg = line[(sep + 1)..].Trim();
-
-            switch (cmd)
-            {
-                case VoiceProtocol.CmdInvite: HandleInvite(session, arg); break;
-                case VoiceProtocol.CmdAccept: HandleAccept(session, arg); break;
-                case VoiceProtocol.CmdReject: HandleReject(session, arg); break;
-                case VoiceProtocol.CmdCancel: HandleCancel(session, arg); break;
-                case VoiceProtocol.CmdEnd: HandleEnd(session, arg); break;
-                default: session.Send($"{VoiceProtocol.EvtFailed}|INVALID"); break;
+                case VoiceProtocol.CmdInvite: Invite(session, argument); break;
+                case VoiceProtocol.CmdAccept: Accept(session, argument); break;
+                case VoiceProtocol.CmdReject: Reject(session, argument); break;
+                case VoiceProtocol.CmdCancel: Cancel(session, argument); break;
+                case VoiceProtocol.CmdEnd: Leave(session, argument); break;
+                case "CALL_GROUP_JOIN":
+                    string[] groupArgs = argument.Split('|');
+                    if (groupArgs.Length is 1 or 2 && int.TryParse(groupArgs[0], out int groupId))
+                        JoinGroup(session, groupId, groupArgs.Length == 2 ? groupArgs[1] : null);
+                    else Fail(session, "INVALID");
+                    break;
+                default: Fail(session, "INVALID"); break;
             }
             return true;
         }
 
-        private void HandleInvite(VoiceSession caller, string calleeEmail)
+        private void Invite(VoiceSession caller, string email)
         {
-            if (string.IsNullOrWhiteSpace(calleeEmail) ||
-                calleeEmail.Any(c => char.IsControl(c) || c == '|') ||
-                SameEmail(caller.Email, calleeEmail))
-            {
-                caller.Send($"{VoiceProtocol.EvtFailed}|INVALID");
-                return;
-            }
+            if (string.IsNullOrWhiteSpace(email) || email.Any(c => char.IsControl(c) || c == '|') ||
+                Same(caller.Email, email)) { Fail(caller, "INVALID"); return; }
+            if (!areFriends(caller.Email, email)) { Fail(caller, "NOT_FRIENDS"); return; }
+            var recipients = online(email);
+            if (recipients.Count == 0) { Fail(caller, "OFFLINE"); return; }
 
-            if (!_areFriends(caller.Email, calleeEmail))
+            Call? call = null;
+            string? error = null;
+            lock (gate)
             {
-                caller.Send($"{VoiceProtocol.EvtFailed}|NOT_FRIENDS");
-                return;
-            }
-
-            IReadOnlyList<VoiceSession> calleeSessions = _getOnlineSessions(calleeEmail);
-            if (calleeSessions.Count == 0)
-            {
-                caller.Send($"{VoiceProtocol.EvtFailed}|OFFLINE");
-                return;
-            }
-
-            ActiveCall call;
-            lock (_lock)
-            {
-                if (IsUserBusyLocked(caller.Email))
+                if (disposed) error = "INVALID";
+                else if (Busy(caller.Email)) error = "ALREADY_IN_CALL";
+                else if (Busy(email)) error = "BUSY";
+                else
                 {
-                    caller.Send($"{VoiceProtocol.EvtFailed}|ALREADY_IN_CALL");
-                    return;
+                    call = new Call { Caller = caller, CalleeEmail = email, Ringing = true };
+                    string id = call.Id;
+                    calls.Add(id, call);
+                    call.Timer = new System.Threading.Timer(_ => Timeout(id), null,
+                        TimeSpan.FromSeconds(30), System.Threading.Timeout.InfiniteTimeSpan);
                 }
-                if (IsUserBusyLocked(calleeEmail))
-                {
-                    caller.Send($"{VoiceProtocol.EvtFailed}|BUSY");
-                    return;
-                }
-
-                string callId = Guid.NewGuid().ToString("N");
-                call = new ActiveCall
-                {
-                    CallId = callId,
-                    CallerEmail = caller.Email,
-                    CallerSession = caller,
-                    CalleeEmail = calleeEmail
-                };
-                call.RingTimer = new System.Threading.Timer(
-                    _ => OnRingTimeout(callId), null, RingTimeout, Timeout.InfiniteTimeSpan);
-                _calls[callId] = call;
             }
-
-            // Không gọi Send() bên trong lock để tránh deadlock.
-            caller.Send($"{VoiceProtocol.EvtOutgoing}|{call.CallId}|{calleeEmail}");
-            string incoming = $"{VoiceProtocol.EvtIncoming}|{call.CallId}|{caller.Email}";
-            foreach (var s in calleeSessions) s.Send(incoming);
-            _log($"[Call] {caller.Email} đang gọi {calleeEmail} ({call.CallId}).");
+            if (error != null) { Fail(caller, error); return; }
+            caller.Send($"{VoiceProtocol.EvtOutgoing}|{call!.Id}|{email}");
+            foreach (var recipient in recipients)
+                recipient.Send($"{VoiceProtocol.EvtIncoming}|{call.Id}|{caller.Email}");
         }
 
-        private void HandleAccept(VoiceSession callee, string callId)
+        private void Accept(VoiceSession callee, string id)
         {
-            ActiveCall? call;
-            lock (_lock)
+            Call? call;
+            Guid callerToken = Guid.NewGuid(), calleeToken = Guid.NewGuid();
+            lock (gate)
             {
-                if (!_calls.TryGetValue(callId, out call) ||
-                    call.State != CallState.Ringing ||
-                    !SameEmail(call.CalleeEmail, callee.Email))
-                {
-                    callee.Send($"{VoiceProtocol.EvtEnded}|{callId}|INVALID");
-                    return;
-                }
-
-                call.State = CallState.InCall;
-                call.CalleeSession = callee;
-                call.RingTimer?.Dispose();
-                call.RingTimer = null;
+                if (!calls.TryGetValue(id, out call) || !call.Ringing ||
+                    !Same(call.CalleeEmail, callee.Email)) return;
+                call.Ringing = false;
+                call.Timer?.Dispose();
+                call.Timer = null;
+                Add(call, call.Caller!, callerToken);
+                Add(call, callee, calleeToken);
             }
-
-            Guid callerToken = Guid.NewGuid();
-            Guid calleeToken = Guid.NewGuid();
-            _relay.RegisterCall(call.CallId, callerToken, calleeToken);
-
-            int codecId = (int)VoiceCodec.Pcm16kMono;
-            call.CallerSession.Send(
-                $"{VoiceProtocol.EvtAccepted}|{call.CallId}|{call.CalleeEmail}|{_relay.Port}|{callerToken:N}|{codecId}");
-            callee.Send(
-                $"{VoiceProtocol.EvtAccepted}|{call.CallId}|{call.CallerEmail}|{_relay.Port}|{calleeToken:N}|{codecId}");
-
-            // Báo các cửa sổ đăng nhập khác của người nhận đóng popup chuông.
-            NotifyOtherSessions(callee, $"{VoiceProtocol.EvtHandled}|{call.CallId}");
-            _log($"[Call] Bắt đầu cuộc gọi {call.CallerEmail} <-> {call.CalleeEmail} ({call.CallId}).");
+            Accepted(call.Caller!, id, callee.Email, callerToken);
+            Accepted(callee, id, call.Caller!.Email, calleeToken);
+            foreach (var other in online(callee.Email))
+                if (!ReferenceEquals(other.ConnectionKey, callee.ConnectionKey))
+                    other.Send($"{VoiceProtocol.EvtHandled}|{id}");
         }
 
-        private void HandleReject(VoiceSession callee, string callId)
+        private void JoinGroup(VoiceSession session, int groupId, string? expectedCallId)
         {
-            ActiveCall? call = RemoveCallIf(callId, c =>
-                c.State == CallState.Ringing && SameEmail(c.CalleeEmail, callee.Email));
-            if (call == null) return;
+            var members = groupMembers(groupId);
+            if (!members.Any(m => Same(m, session.Email))) { Fail(session, "NOT_FRIENDS"); return; }
 
-            call.CallerSession.Send($"{VoiceProtocol.EvtEnded}|{call.CallId}|REJECTED");
-            callee.Send($"{VoiceProtocol.EvtEnded}|{call.CallId}|REJECTED");
-            NotifyOtherSessions(callee, $"{VoiceProtocol.EvtHandled}|{call.CallId}");
-            _log($"[Call] {callee.Email} từ chối cuộc gọi ({call.CallId}).");
+            Call? call = null;
+            Guid token = Guid.NewGuid();
+            bool created = false;
+            string? error = null;
+            lock (gate)
+            {
+                if (disposed) error = "INVALID";
+                else if (Busy(session.Email)) error = "ALREADY_IN_CALL";
+                else
+                {
+                    call = calls.Values.FirstOrDefault(c => c.GroupId == groupId);
+                    if (expectedCallId != null && (call == null || call.Id != expectedCallId))
+                        error = "CALL_NOT_ACTIVE";
+                    else
+                    {
+                        if (call == null)
+                        {
+                            call = new Call { GroupId = groupId };
+                            calls.Add(call.Id, call);
+                            created = true;
+                        }
+                        Add(call, session, token);
+                    }
+                }
+            }
+            if (error != null) { Fail(session, error); return; }
+            session.Send($"CALL_GROUP_JOINED|{call!.Id}|{groupId}|{relay.Port}|{token:N}|{(byte)VoiceCodec.Pcm16kMono}");
+            if (created) NotifyGroup(members, "", $"CALL_GROUP_AVAILABLE|{groupId}|{call.Id}");
+            log($"[Call] {session.Email} vào cuộc gọi nhóm {groupId}.");
         }
 
-        private void HandleCancel(VoiceSession caller, string callId)
+        private void Add(Call call, VoiceSession session, Guid token)
         {
-            ActiveCall? call = RemoveCallIf(callId, c =>
-                c.State == CallState.Ringing &&
-                ReferenceEquals(c.CallerSession.ConnectionKey, caller.ConnectionKey));
-            if (call == null) return;
-
-            string ended = $"{VoiceProtocol.EvtEnded}|{call.CallId}|CANCELLED";
-            caller.Send(ended);
-            foreach (var s in _getOnlineSessions(call.CalleeEmail)) s.Send(ended);
-            _log($"[Call] {caller.Email} hủy cuộc gọi ({call.CallId}).");
+            relay.AddParticipant(call.Id, token);
+            call.Participants.Add(session.Email, new Participant(session, token));
         }
 
-        private void HandleEnd(VoiceSession user, string callId)
-        {
-            ActiveCall? call = RemoveCallIf(callId, c =>
-                c.State == CallState.InCall &&
-                (ReferenceEquals(c.CallerSession.ConnectionKey, user.ConnectionKey) ||
-                 (c.CalleeSession != null && ReferenceEquals(c.CalleeSession.ConnectionKey, user.ConnectionKey))));
-            if (call == null) return;
+        private void Accepted(VoiceSession session, string id, string peer, Guid token) =>
+            session.Send($"{VoiceProtocol.EvtAccepted}|{id}|{peer}|{relay.Port}|{token:N}|{(byte)VoiceCodec.Pcm16kMono}");
 
-            _relay.UnregisterCall(call.CallId);
-            string ended = $"{VoiceProtocol.EvtEnded}|{call.CallId}|ENDED";
-            call.CallerSession.Send(ended);
-            call.CalleeSession?.Send(ended);
-            _log($"[Call] Kết thúc cuộc gọi {call.CallerEmail} <-> {call.CalleeEmail} ({call.CallId}).");
+        private void Reject(VoiceSession session, string id) =>
+            FinishRinging(id, c => Same(c.CalleeEmail, session.Email), "REJECTED", session);
+
+        private void Cancel(VoiceSession session, string id) =>
+            FinishRinging(id, c => ReferenceEquals(c.Caller?.ConnectionKey, session.ConnectionKey), "CANCELLED", session);
+
+        private void Timeout(string id) => FinishRinging(id, _ => true, "TIMEOUT", null);
+
+        private void FinishRinging(string id, Func<Call, bool> allowed, string reason, VoiceSession? actor)
+        {
+            Call? call;
+            lock (gate)
+            {
+                if (!calls.TryGetValue(id, out call) || !call.Ringing || !allowed(call)) return;
+                calls.Remove(id);
+                call.Timer?.Dispose();
+            }
+            string line = $"{VoiceProtocol.EvtEnded}|{id}|{reason}";
+            call.Caller!.Send(line);
+            foreach (var recipient in online(call.CalleeEmail)) recipient.Send(line);
+        }
+
+        private void Leave(VoiceSession session, string id)
+        {
+            Call? call;
+            List<VoiceSession> notify;
+            bool groupClosed = false;
+            lock (gate)
+            {
+                if (!calls.TryGetValue(id, out call) ||
+                    !call.Participants.TryGetValue(session.Email, out Participant? participant) ||
+                    !ReferenceEquals(participant.Session.ConnectionKey, session.ConnectionKey)) return;
+                if (call.GroupId.HasValue)
+                {
+                    call.Participants.Remove(session.Email);
+                    relay.RemoveParticipant(participant.Token);
+                    groupClosed = call.Participants.Count == 0;
+                    if (groupClosed) { calls.Remove(id); relay.UnregisterCall(id); }
+                    notify = new List<VoiceSession> { session };
+                }
+                else
+                {
+                    calls.Remove(id);
+                    relay.UnregisterCall(id);
+                    notify = call.Participants.Values.Select(p => p.Session).ToList();
+                }
+            }
+            foreach (var recipient in notify) recipient.Send($"{VoiceProtocol.EvtEnded}|{id}|ENDED");
+            if (groupClosed && call.GroupId is int groupId)
+                NotifyGroup(groupMembers(groupId), "", $"CALL_GROUP_CLOSED|{groupId}|{id}");
         }
 
         public void HandleSessionDisconnected(string email, object connectionKey)
         {
-            var toNotify = new List<(ActiveCall Call, bool WasRinging)>();
-            lock (_lock)
+            string[] active;
+            string[] ringing;
+            lock (gate)
             {
-                foreach (var call in _calls.Values.ToList())
-                {
-                    bool isCaller = ReferenceEquals(call.CallerSession.ConnectionKey, connectionKey);
-                    bool isCalleeActive = call.CalleeSession != null &&
-                                          ReferenceEquals(call.CalleeSession.ConnectionKey, connectionKey);
-                    bool calleeAllOffline = call.State == CallState.Ringing &&
-                                            SameEmail(call.CalleeEmail, email) &&
-                                            _getOnlineSessions(email).Count == 0;
-
-                    if (!isCaller && !isCalleeActive && !calleeAllOffline) continue;
-
-                    _calls.Remove(call.CallId);
-                    call.RingTimer?.Dispose();
-                    call.RingTimer = null;
-                    toNotify.Add((call, call.State == CallState.Ringing));
-                }
+                active = calls.Values.Where(c => c.Participants.Values.Any(p =>
+                    ReferenceEquals(p.Session.ConnectionKey, connectionKey))).Select(c => c.Id).ToArray();
+                ringing = calls.Values.Where(c => c.Ringing &&
+                    ReferenceEquals(c.Caller?.ConnectionKey, connectionKey)).Select(c => c.Id).ToArray();
             }
-
-            foreach (var (call, wasRinging) in toNotify)
-            {
-                _relay.UnregisterCall(call.CallId);
-                string ended = $"{VoiceProtocol.EvtEnded}|{call.CallId}|DISCONNECTED";
-                call.CallerSession.Send(ended);
-                if (wasRinging)
-                    foreach (var s in _getOnlineSessions(call.CalleeEmail)) s.Send(ended);
-                else
-                    call.CalleeSession?.Send(ended);
-                _log($"[Call] Đóng cuộc gọi do mất kết nối ({call.CallId}).");
-            }
+            var session = new VoiceSession(email, connectionKey, _ => { });
+            foreach (string id in active) Leave(session, id);
+            foreach (string id in ringing) Cancel(session, id);
         }
 
-        private void OnRingTimeout(string callId)
+        private bool Busy(string email) => calls.Values.Any(c =>
+            c.Participants.ContainsKey(email.Trim()) ||
+            (c.Ringing && (Same(c.Caller!.Email, email) || Same(c.CalleeEmail, email))));
+
+        private void NotifyGroup(IEnumerable<string> members, string except, string line)
         {
-            ActiveCall? call = RemoveCallIf(callId, c => c.State == CallState.Ringing);
-            if (call == null) return;
-
-            string ended = $"{VoiceProtocol.EvtEnded}|{call.CallId}|TIMEOUT";
-            call.CallerSession.Send(ended);
-            foreach (var s in _getOnlineSessions(call.CalleeEmail)) s.Send(ended);
-            _log($"[Call] Hết thời gian đổ chuông ({call.CallId}).");
+            foreach (string member in members)
+                if (!Same(member, except))
+                    foreach (var session in online(member)) session.Send(line);
         }
 
-        private ActiveCall? RemoveCallIf(string callId, Func<ActiveCall, bool> predicate)
-        {
-            lock (_lock)
-            {
-                if (!_calls.TryGetValue(callId, out var call) || !predicate(call))
-                    return null;
-
-                _calls.Remove(callId);
-                call.RingTimer?.Dispose();
-                call.RingTimer = null;
-                return call;
-            }
-        }
-
-        private bool IsUserBusyLocked(string email) =>
-            _calls.Values.Any(c => SameEmail(c.CallerEmail, email) || SameEmail(c.CalleeEmail, email));
-
-        private void NotifyOtherSessions(VoiceSession current, string line)
-        {
-            foreach (var s in _getOnlineSessions(current.Email))
-            {
-                if (!ReferenceEquals(s.ConnectionKey, current.ConnectionKey))
-                    s.Send(line);
-            }
-        }
-
-        private static bool SameEmail(string a, string b) =>
+        private static bool Same(string a, string b) =>
             string.Equals(a.Trim(), b.Trim(), StringComparison.OrdinalIgnoreCase);
+
+        private static void Fail(VoiceSession session, string reason) =>
+            session.Send($"{VoiceProtocol.EvtFailed}|{reason}");
 
         public void Dispose()
         {
-            lock (_lock)
+            lock (gate)
             {
-                foreach (var call in _calls.Values)
-                    call.RingTimer?.Dispose();
-                _calls.Clear();
+                disposed = true;
+                foreach (Call call in calls.Values)
+                {
+                    call.Timer?.Dispose();
+                    relay.UnregisterCall(call.Id);
+                }
+                calls.Clear();
             }
         }
     }
 }
+
+
+

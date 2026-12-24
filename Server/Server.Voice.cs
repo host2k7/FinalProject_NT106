@@ -1,4 +1,4 @@
-﻿using ChatProtocol;
+using ChatProtocol;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -17,6 +17,7 @@ namespace Server
                 voiceRelay,
                 AreAcceptedFriends,
                 GetOnlineVoiceSessions,
+                GetGroupCallMembers,
                 AddMessage);
             AddMessage($"Voice relay đang lắng nghe UDP port {voiceRelay.Port}.");
         }
@@ -55,3 +56,4 @@ namespace Server
             new(session.Email, session, session.Send);
     }
 }
+

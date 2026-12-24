@@ -141,6 +141,7 @@ namespace SampleChatApp
             int right = tenlienhevachucnangpanel.Width - 16;
             var headerButtons = new (string glyph, string tip, Action? onClick)[]
             {
+                (Theme.Glyph.AddFriend, "Thêm thành viên nhóm", () => _ = AddGroupMembersAsync()),
                 (Theme.Glyph.Copy,  "Sao chép",  null),
                 (Theme.Glyph.Video, "Gọi video", null),
                 (Theme.Glyph.Phone, "Gọi thoại", () => StartVoiceCall())
@@ -211,3 +212,4 @@ namespace SampleChatApp
         }
     }
 }
+

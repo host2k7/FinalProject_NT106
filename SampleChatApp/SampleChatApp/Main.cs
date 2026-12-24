@@ -1,3 +1,10 @@
+﻿// TỔNG QUAN CHỨC NĂNG MAIN FORM
+// - Hiển thị danh sách bạn bè, nhóm và tìm kiếm cuộc trò chuyện.
+// - Mở cuộc trò chuyện, tải lịch sử, gửi và nhận tin nhắn.
+// - Gửi, xem trước, mở và lưu file đính kèm.
+// - Điều khiển cuộc gọi thoại 1–1 và nhóm, cập nhật trạng thái cuộc gọi.
+// - Mở lời mời kết bạn, thông tin tài khoản và đăng xuất.
+// - Quản lý kết nối TCP và giải phóng tài nguyên khi đóng cửa sổ.
 using ChatProtocol;
 using SampleChatApp.Ui;
 using System;
@@ -11,7 +18,6 @@ using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 
-// Ban moi
 namespace SampleChatApp
 {
     public partial class Main : Form
@@ -35,7 +41,9 @@ namespace SampleChatApp
         private readonly ChatView chatView = new();
         private string myName = "";
 
-        // Khởi tạo form và cấu hình các sự kiện giao diện.
+        /// <summary>
+        /// Khởi tạo cửa sổ chat, lưu thông tin đăng nhập và thiết lập các thành phần giao diện.
+        /// </summary>
         public Main(Start startmenu, string email_login, string password_login)
         {
             InitializeComponent();
@@ -53,6 +61,9 @@ namespace SampleChatApp
 
         private CredentialsPayload Creds => new() { Email = email_login, Password = password_login };
 
+        /// <summary>
+        /// Thiết lập khung chat và sự kiện xem, mở hoặc lưu file đính kèm.
+        /// </summary>
         private void InitializeFileControls()
         {
             chatview.Visible = false; // ListView cũ trong Designer, thay bằng ChatView vẽ tay
@@ -64,10 +75,15 @@ namespace SampleChatApp
             chatView.BringToFront();
         }
 
+        /// <summary>
+        /// Khởi tạo bộ điều khiển cuộc gọi và đăng ký các sự kiện trạng thái, thông báo.
+        /// </summary>
         private void InitializeVoiceCall()
         {
             voiceCall = new VoiceCallController(ServerApi.Host, SendServerCommand, NameOf);
             voiceCall.StateChanged += OnVoiceCallStateChanged;
+            voiceCall.GroupAvailable += OnGroupCallAvailable;
+            voiceCall.GroupCallsChanged += () => _ = LoadContactsAsync();
             voiceCall.Notice += msg =>
             {
                 if (IsDisposed || Disposing) return;
@@ -78,12 +94,18 @@ namespace SampleChatApp
             };
         }
 
+        /// <summary>
+        /// Hiển thị thông báo liên quan đến cuộc gọi thoại.
+        /// </summary>
         private void ShowVoiceNotice(string msg)
         {
             if (!IsDisposed && !Disposing)
                 MessageBox.Show(this, msg, "Cuộc gọi thoại", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
 
+        /// <summary>
+        /// Bắt đầu hoặc tham gia cuộc gọi thoại của cuộc trò chuyện đang chọn.
+        /// </summary>
         private void StartVoiceCall()
         {
             if (chatWriter == null || chatSocket?.Connected != true)
@@ -92,15 +114,21 @@ namespace SampleChatApp
                     MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
-            if (conversations.Selected is not ConversationItem contact || contact.IsGroup)
+            if (conversations.Selected is not ConversationItem contact)
             {
                 MessageBox.Show(this, "Hãy chọn một người bạn để gọi thoại.", "Cuộc gọi thoại",
                     MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
-            voiceCall?.StartCall(contact.Email);
+            if (contact.IsGroup && contact.ConversationId is int groupId)
+                voiceCall?.StartGroupCall(groupId, contact.DisplayName);
+            else if (!contact.IsGroup)
+                voiceCall?.StartCall(contact.Email);
         }
 
+        /// <summary>
+        /// Đồng bộ cửa sổ cuộc gọi với trạng thái mới của bộ điều khiển trên luồng giao diện.
+        /// </summary>
         private void OnVoiceCallStateChanged()
         {
             if (IsDisposed || Disposing || voiceCall == null) return;
@@ -133,11 +161,16 @@ namespace SampleChatApp
             }
         }
 
-        // Tên hiển thị trong khung chat: username thay cho email.
+        /// <summary>
+        /// Chuyển email thành tên hiển thị của người dùng trong giao diện chat.
+        /// </summary>
         private string NameOf(string email) =>
             email == email_login ? (myName.Length > 0 ? myName : "Bạn")
             : conversations.FindByEmail(email)?.DisplayName ?? conversations.FindMemberName(email) ?? email;
 
+        /// <summary>
+        /// Tải tên hiển thị của tài khoản đang đăng nhập từ server.
+        /// </summary>
         private async Task LoadMyNameAsync()
         {
             try
@@ -150,6 +183,9 @@ namespace SampleChatApp
             catch { /* không có tên thì hiện "Bạn" */ }
         }
 
+        /// <summary>
+        /// Mở hộp thoại chọn file, kiểm tra dung lượng và gửi file vào cuộc trò chuyện.
+        /// </summary>
         private async Task AttachFileAsync()
         {
             if (currentConversationId is not int conversationId)
@@ -198,7 +234,9 @@ namespace SampleChatApp
             else MessageBox.Show(error, "Gửi file", MessageBoxButtons.OK, MessageBoxIcon.Warning); // đã chuyển sang chat khác, thẻ không còn
         }
 
-        // Xem / Mở / Lưu một file trong khung chat.
+        /// <summary>
+        /// Xử lý yêu cầu xem trước, mở hoặc lưu file đính kèm.
+        /// </summary>
         private async Task HandleFileActionAsync(ChatFile file, FileAction action)
         {
             try
@@ -229,6 +267,9 @@ namespace SampleChatApp
             }
         }
 
+        /// <summary>
+        /// Tải file từ server vào đường dẫn được chỉ định và xóa file tải dở khi lỗi.
+        /// </summary>
         private void DownloadTo(ChatFile file, string path)
         {
             try
@@ -244,6 +285,9 @@ namespace SampleChatApp
         }
 
 
+        /// <summary>
+        /// Tải file vào thư mục tạm để xem trước hoặc mở bằng ứng dụng tương ứng.
+        /// </summary>
         private string DownloadToTemp(ChatFile file)
         {
             string dir = Path.Combine(DocumentViewer.PreviewDir, file.FileId); // %TEMP%\ChatAppPreview\<pid>\<fileId>\<tên>
@@ -254,7 +298,9 @@ namespace SampleChatApp
             return path;
         }
 
-        // Tạo danh sách cuộc trò chuyện trong panel.
+        /// <summary>
+        /// Thiết lập danh sách cuộc trò chuyện và các sự kiện chọn, tìm kiếm.
+        /// </summary>
         private void InitializeContactList()
         {
             contactHeader.Text = "TIN NHẮN TRỰC TIẾP";
@@ -270,7 +316,9 @@ namespace SampleChatApp
             danhsachlienhe.Controls.Add(contactHeader);
         }
 
-        // Kết nối server chat rồi tải danh sách cuộc trò chuyện.
+        /// <summary>
+        /// Kết nối socket chat và tải thông tin tài khoản, danh sách cuộc trò chuyện khi mở form.
+        /// </summary>
         private async void Main_Load(object sender, EventArgs e)
         {
             ConnectToChatServer();
@@ -280,7 +328,9 @@ namespace SampleChatApp
             await LoadContactsAsync();
         }
 
-        // Tải bạn bè + tin cuối + số chưa đọc (lệnh CONTACTS) ngoài luồng giao diện.
+        /// <summary>
+        /// Tải danh sách bạn bè và nhóm chat từ server ngoài luồng giao diện.
+        /// </summary>
         private async Task LoadContactsAsync()
         {
             try
@@ -299,7 +349,9 @@ namespace SampleChatApp
             }
         }
 
-        // Tạo phòng chat nhiều người: chọn tên + bạn bè, server tạo rồi trả CONV|<id>.
+        /// <summary>
+        /// Hiển thị hộp thoại chọn thành viên, gửi yêu cầu tạo nhóm và mở nhóm mới.
+        /// </summary>
         private async Task CreateGroupAsync()
         {
             IReadOnlyList<ConversationItem> friends = conversations.Friends();
@@ -349,7 +401,9 @@ namespace SampleChatApp
             await LoadContactsAsync();
             conversations.SelectConversation(conversationId); // mở luôn nhóm vừa tạo
         }
-        // Enter trong ô tìm kiếm không kêu "bíp".
+        /// <summary>
+        /// Xử lý phím Enter trong ô tìm kiếm để lọc danh sách và tránh tiếng bíp.
+        /// </summary>
         private void timkiemtxtbox_KeyDown(object? sender, KeyEventArgs e)
         {
             if (e.KeyCode == Keys.Enter)
@@ -359,7 +413,9 @@ namespace SampleChatApp
             }
         }
 
-        // Mở (hoặc tạo) cuộc trò chuyện với người được chọn: tải lịch sử ngoài luồng UI, rồi JOIN.
+        /// <summary>
+        /// Mở cuộc trò chuyện được chọn, tải lịch sử và gửi lệnh JOIN tới server.
+        /// </summary>
         private async Task OpenSelectedConversationAsync()
         {
             if (conversations.Selected is not ConversationItem contact) return;
@@ -397,7 +453,9 @@ namespace SampleChatApp
             }
         }
 
-        // Tìm conversation của hai email hoặc tạo mới.
+        /// <summary>
+        /// Tìm hoặc tạo cuộc trò chuyện 1–1 giữa hai tài khoản qua server.
+        /// </summary>
         private int GetOrCreateConversation(string firstEmail, string secondEmail)
         {
             string response = ServerApi.Send("GETCONV", new ConversationPayload
@@ -412,7 +470,9 @@ namespace SampleChatApp
             throw new InvalidOperationException("Server không tạo được conversation: " + response);
         }
 
-        // Tải 100 tin gần nhất của conversation (gọi ngoài luồng UI).
+        /// <summary>
+        /// Lấy lịch sử tin nhắn của cuộc trò chuyện theo ID từ server.
+        /// </summary>
         private List<MessagePayload> FetchHistory(int conversationId)
         {
             string response = ServerApi.Send("HISTORY", new HistoryPayload
@@ -424,6 +484,9 @@ namespace SampleChatApp
             return ServerApi.DecodeData<List<MessagePayload>>(response);
         }
 
+        /// <summary>
+        /// Hiển thị lịch sử văn bản và file đính kèm trong khung chat.
+        /// </summary>
         private void ShowHistory(List<MessagePayload> messages)
         {
             chatView.Clear();
@@ -439,7 +502,9 @@ namespace SampleChatApp
             chatView.Invalidate();
         }
 
-        // Kết nối client tới server chat.
+        /// <summary>
+        /// Mở kết nối TCP, xác thực tài khoản và khởi chạy luồng nhận dữ liệu.
+        /// </summary>
         private void ConnectToChatServer()
         {
             try
@@ -467,16 +532,23 @@ namespace SampleChatApp
             }
         }
 
-        // Gửi một lệnh dạng dòng cho server.
+        /// <summary>
+        /// Gửi một lệnh tới server qua socket với khóa để tránh ghi đồng thời.
+        /// </summary>
         private void SendServerCommand(string command)
         {
-            lock (sendLock) chatWriter?.WriteLine(command);
+            lock (sendLock)
+                (chatWriter ?? throw new InvalidOperationException("Chưa kết nối server.")).WriteLine(command);
         }
 
-        // Gửi tin khi người dùng bấm nút.
+        /// <summary>
+        /// Gọi hàm gửi tin khi người dùng bấm nút gửi.
+        /// </summary>
         private void sendbtn_Click(object? sender, EventArgs e) => SendMessage();
 
-        // Gửi tin khi nhấn Enter trong ô nhập.
+        /// <summary>
+        /// Gửi tin khi người dùng nhấn Enter trong ô nhập.
+        /// </summary>
         private void clienttxtbox_KeyDown(object? sender, KeyEventArgs e)
         {
             if (e.KeyCode == Keys.Enter)
@@ -486,7 +558,9 @@ namespace SampleChatApp
             }
         }
 
-        // Kiểm tra và gửi tin trong conversation đang mở.
+        /// <summary>
+        /// Kiểm tra nội dung và cuộc trò chuyện đang mở rồi gửi tin tới server.
+        /// </summary>
         private void SendMessage()
         {
             string message = clienttxtbox.Text.Trim();
@@ -512,7 +586,9 @@ namespace SampleChatApp
             }
         }
 
-        // Nhận tin server gửi về và cập nhật giao diện.
+        /// <summary>
+        /// Đọc sự kiện từ socket và chuyển việc cập nhật giao diện về luồng UI.
+        /// </summary>
         private void ReceiveMessages()
         {
             try
@@ -525,6 +601,11 @@ namespace SampleChatApp
                     {
                         if (!IsDisposed && IsHandleCreated)
                             BeginInvoke(new Action(() => voiceCall?.HandleServerLine(line)));
+                    }
+                    else if (line.StartsWith("GROUP_UPDATED|", StringComparison.Ordinal))
+                    {
+                        if (!IsDisposed && IsHandleCreated)
+                            BeginInvoke(new Action(() => _ = LoadContactsAsync()));
                     }
                     else if (ChatFormat.ParsePush(line) is PushMessage push)
                     {
@@ -541,9 +622,22 @@ namespace SampleChatApp
                 }
             }
             catch { /* Kết nối có thể bị đóng */ }
+            finally
+            {
+                lock (sendLock)
+                {
+                    try { chatSocket?.Close(); } catch { }
+                    chatSocket = null;
+                    chatWriter = null;
+                }
+                if (!closing && !IsDisposed && IsHandleCreated)
+                    BeginInvoke(new Action(() => voiceCall?.ConnectionLost()));
+            }
         }
 
-        // Tin server đẩy về (luồng UI): cập nhật danh sách; nếu đang mở đúng cuộc trò chuyện thì hiện trong chat.
+        /// <summary>
+        /// Cập nhật danh sách và khung chat khi nhận tin nhắn từ server.
+        /// </summary>
         private void OnPush(PushMessage push)
         {
             bool isOpen = currentConversationId == push.ConversationId;
@@ -557,7 +651,9 @@ namespace SampleChatApp
                 chatView.AddMessage(push.SenderEmail, push.SentAtUtc, push.Text);
         }
 
-        // Đóng kết nối khi cửa sổ chat đóng.
+        /// <summary>
+        /// Dừng cuộc gọi và giải phóng socket, luồng đọc ghi khi đóng cửa sổ.
+        /// </summary>
         private void Main_FormClosed(object? sender, FormClosedEventArgs e)
         {
             closing = true;
@@ -569,17 +665,23 @@ namespace SampleChatApp
             chatSocket = null;
         }
 
-        // Đóng cửa sổ chat và quay lại màn hình đăng nhập.
+        /// <summary>
+        /// Đóng cửa sổ chat và hiển thị lại màn hình đăng nhập.
+        /// </summary>
         private void logout()
         {
             Close();
             startmenu.Show();
         }
 
-        // Xử lý khi bấm biểu tượng đăng xuất.
+        /// <summary>
+        /// Xử lý thao tác bấm biểu tượng đăng xuất.
+        /// </summary>
         private void logoutpic_Click(object sender, EventArgs e) => logout();
 
-        // Mở cửa sổ thông tin tài khoản.
+        /// <summary>
+        /// Mở cửa sổ thông tin tài khoản đang đăng nhập.
+        /// </summary>
         private void avatarpic_Click(object sender, EventArgs e)
         {
             using var thongtin = new Thongtintaikhoan(email_login, password_login);
@@ -603,6 +705,9 @@ namespace SampleChatApp
 
         private sealed class MessagePayload
         {
+            /// <summary>
+            /// Khởi tạo đối tượng dữ liệu dùng khi nhận lịch sử tin nhắn.
+            /// </summary>
             public MessagePayload() { }
             public string SenderEmail { get; set; } = "";
             public string MessageText { get; set; } = "";
@@ -611,11 +716,13 @@ namespace SampleChatApp
             public DateTime SentAt { get; set; }
         }
 
-        // Xử lý sự kiện vẽ panel chat.
         private void chatpanel_Paint(object sender, PaintEventArgs e) { }
-        // Xử lý sự kiện tải UserControl.
+
         private void userControl11_Load(object sender, EventArgs e) { }
 
+        /// <summary>
+        /// Mở cửa sổ lời mời kết bạn và tải lại danh sách sau khi đóng.
+        /// </summary>
         private async void pictureBox4_Click(object sender, EventArgs e)
         {
             using (var requestForm = new friendrequests(email_login, password_login))
@@ -630,6 +737,9 @@ namespace SampleChatApp
         }
     }
 }
+
+
+
 
 
 
