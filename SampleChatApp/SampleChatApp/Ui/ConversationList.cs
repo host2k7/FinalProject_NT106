@@ -23,6 +23,7 @@ namespace SampleChatApp.Ui
         public DateTime? LastAt { get; set; }
         public int UnreadCount { get; set; }
         public bool IsGroup { get; set; }
+        public bool VoiceActive { get; set; }
         public List<GroupMember>? Members { get; set; }
 
         public string DisplayName => string.IsNullOrWhiteSpace(Username) ? Email : Username;
@@ -221,7 +222,8 @@ namespace SampleChatApp.Ui
                 previewRight = pill.Left - 6;
             }
 
-            string preview = ChatFormat.Preview(item.LastText, item.LastIsFile, item.LastSenderEmail, MyEmail);
+            string preview = item.VoiceActive ? "● Đang gọi thoại" :
+                ChatFormat.Preview(item.LastText, item.LastIsFile, item.LastSenderEmail, MyEmail);
             using var previewFont = new Font(unread ? "Segoe UI Semibold" : "Segoe UI", 9F);
             TextRenderer.DrawText(g, preview, previewFont,
                 new Rectangle(textLeft, row.Y + 34, previewRight - textLeft, 20), unread ? Theme.Text : Theme.Faint,
@@ -229,3 +231,4 @@ namespace SampleChatApp.Ui
         }
     }
 }
+

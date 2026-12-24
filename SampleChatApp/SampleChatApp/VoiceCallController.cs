@@ -1,4 +1,4 @@
-﻿using ChatProtocol;
+using ChatProtocol;
 using System;
 
 namespace SampleChatApp
@@ -19,13 +19,16 @@ namespace SampleChatApp
         public bool IsAccepting => _acceptPending;
         public string ActiveCallId { get; private set; } = "";
         public string PeerEmail { get; private set; } = "";
-        public string PeerDisplayName => PeerEmail.Length > 0 ? _resolveName(PeerEmail) : "";
+        public bool IsGroupCall { get; private set; }
+        public string PeerDisplayName => IsGroupCall ? PeerEmail : PeerEmail.Length > 0 ? _resolveName(PeerEmail) : "";
         public DateTime? ConnectedAtUtc { get; private set; }
 
         public bool IsMicMuted => _audio?.IsMicMuted ?? false;
         public bool IsSpeakerMuted => _audio?.IsSpeakerMuted ?? false;
 
         public event Action? StateChanged;
+        public event Action<int, string>? GroupAvailable;
+        public event Action? GroupCallsChanged;
         public event Action<string>? Notice;
 
         public VoiceCallController(
@@ -46,6 +49,7 @@ namespace SampleChatApp
                 return;
             }
 
+            IsGroupCall = false;
             ActiveCallId = "";
             PeerEmail = peerEmail;
             ConnectedAtUtc = null;
@@ -60,6 +64,19 @@ namespace SampleChatApp
                 ResetState();
                 Notice?.Invoke("Không gửi được yêu cầu gọi tới server.");
             }
+        }
+
+        public void StartGroupCall(int conversationId, string groupName, string? expectedCallId = null)
+        {
+            if (State != VoiceCallState.Idle) { Notice?.Invoke("Bạn đang trong một cuộc gọi khác."); return; }
+            IsGroupCall = true;
+            PeerEmail = groupName;
+            ActiveCallId = "";
+            _cancelPending = false;
+            State = VoiceCallState.Outgoing;
+            StateChanged?.Invoke();
+            try { _sendCommand($"CALL_GROUP_JOIN|{conversationId}" + (expectedCallId == null ? "" : $"|{expectedCallId}")); }
+            catch { ResetState(); Notice?.Invoke("Không kết nối được cuộc gọi nhóm."); }
         }
 
         public void AcceptCall()
@@ -85,7 +102,7 @@ namespace SampleChatApp
                     break;
                 case VoiceCallState.Outgoing:
                     if (ActiveCallId.Length > 0)
-                        try { _sendCommand($"{VoiceProtocol.CmdCancel}|{ActiveCallId}"); } catch { }
+                        try { _sendCommand($"{(IsGroupCall ? VoiceProtocol.CmdEnd : VoiceProtocol.CmdCancel)}|{ActiveCallId}"); } catch { }
                     else
                         _cancelPending = true; // hủy ngay khi nhận CALL_OUTGOING
                     ResetState();
@@ -95,6 +112,14 @@ namespace SampleChatApp
                     ResetState();
                     break;
             }
+        }
+
+        public void ConnectionLost()
+        {
+            if (State == VoiceCallState.Idle) return;
+            _cancelPending = false;
+            ResetState();
+            Notice?.Invoke("Cuộc gọi đã dừng vì mất kết nối với server.");
         }
 
         public void ToggleMic()
@@ -118,6 +143,35 @@ namespace SampleChatApp
 
             switch (parts[0])
             {
+                case "CALL_GROUP_AVAILABLE" when parts.Length >= 3:
+                    GroupCallsChanged?.Invoke();
+                    if (State == VoiceCallState.Idle && int.TryParse(parts[1], out int groupId))
+                        GroupAvailable?.Invoke(groupId, parts[2]);
+                    break;
+
+                case "CALL_GROUP_CLOSED":
+                    GroupCallsChanged?.Invoke();
+                    break;
+
+                case "CALL_GROUP_JOINED" when parts.Length >= 6:
+                    if (_cancelPending || State != VoiceCallState.Outgoing || !IsGroupCall)
+                    {
+                        _cancelPending = false;
+                        _sendCommand($"{VoiceProtocol.CmdEnd}|{parts[1]}");
+                        break;
+                    }
+                    ActiveCallId = parts[1];
+                    if (!int.TryParse(parts[3], out int groupPort) ||
+                        !Guid.TryParse(parts[4], out Guid groupToken) ||
+                        !byte.TryParse(parts[5], out byte groupCodec) || groupCodec != (byte)VoiceCodec.Pcm16kMono)
+                    {
+                        EndOrReject();
+                        Notice?.Invoke("Dữ liệu cuộc gọi nhóm không hợp lệ.");
+                        break;
+                    }
+                    StartAudio(PeerEmail, groupPort, groupToken, (VoiceCodec)groupCodec);
+                    break;
+
                 case VoiceProtocol.EvtOutgoing when parts.Length >= 3:
                     if (_cancelPending)
                     {
@@ -204,6 +258,7 @@ namespace SampleChatApp
             _audio = null;
             ActiveCallId = "";
             PeerEmail = "";
+            IsGroupCall = false;
             ConnectedAtUtc = null;
             _acceptPending = false;
             State = VoiceCallState.Idle;
@@ -220,3 +275,6 @@ namespace SampleChatApp
         }
     }
 }
+
+
+

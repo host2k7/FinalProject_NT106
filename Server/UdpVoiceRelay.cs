@@ -1,121 +1,102 @@
-﻿using ChatProtocol;
-using System;
-using System.Collections.Generic;
+using ChatProtocol;
 using System.Net;
 using System.Net.Sockets;
-using System.Threading;
 
 namespace Server
 {
+    // Mỗi người có token riêng. StreamId công khai dùng để trộn âm thanh ở client.
     public sealed class UdpVoiceRelay : IDisposable
     {
-        private const int SioUdpConnReset = unchecked((int)0x9800000C);
-        //log kiểm tra xem server có nhận UDP không
-        private int _recvAudio, _relayed, _dropped;
-        private sealed class RelayEntry
+        private sealed class Endpoint
         {
-            public Guid PeerToken { get; init; }
-            public IPEndPoint? EndPoint { get; set; }
+            public required string CallId { get; init; }
+            public Guid StreamId { get; } = Guid.NewGuid();
+            public IPEndPoint? Address { get; set; }
         }
 
-        private readonly object _lock = new();
-        private readonly Dictionary<Guid, RelayEntry> _endpoints = new();
-        private readonly Dictionary<string, (Guid A, Guid B)> _calls = new();
-        private readonly UdpClient _udp;
-        private readonly Thread _receiveThread;
-        private volatile bool _stopped;
+        private readonly object gate = new();
+        private readonly Dictionary<Guid, Endpoint> endpoints = new();
+        private readonly UdpClient udp;
+        private readonly Thread receiver;
+        private volatile bool stopped;
 
         public int Port { get; }
 
         public UdpVoiceRelay(int port = VoiceProtocol.DefaultUdpPort)
         {
+            udp = new UdpClient(new IPEndPoint(IPAddress.Any, port));
             Port = port;
-            _udp = new UdpClient(new IPEndPoint(IPAddress.Any, port));
-            // Tránh lỗi ICMP 10054 làm gián đoạn vòng lặp nhận trên Windows.
-            try { _udp.Client.IOControl(SioUdpConnReset, new byte[] { 0 }, null); } catch { }
-
-            _receiveThread = new Thread(ReceiveLoop) { IsBackground = true, Name = "UdpVoiceRelay" };
-            _receiveThread.Start();
+            // Windows có thể báo ICMP khi một client đã ngắt kết nối.
+            try { udp.Client.IOControl(unchecked((int)0x9800000C), new byte[] { 0 }, null); } catch { }
+            receiver = new Thread(ReceiveLoop) { IsBackground = true, Name = "VoiceRelay" };
+            receiver.Start();
         }
 
-        public void RegisterCall(string callId, Guid callerToken, Guid calleeToken)
+        public void AddParticipant(string callId, Guid token)
         {
-            lock (_lock)
-            {
-                _calls[callId] = (callerToken, calleeToken);
-                _endpoints[callerToken] = new RelayEntry { PeerToken = calleeToken };
-                _endpoints[calleeToken] = new RelayEntry { PeerToken = callerToken };
-            }
+            lock (gate) endpoints.Add(token, new Endpoint { CallId = callId });
+        }
+
+        public void RemoveParticipant(Guid token)
+        {
+            lock (gate) endpoints.Remove(token);
         }
 
         public void UnregisterCall(string callId)
         {
-            lock (_lock)
+            lock (gate)
             {
-                if (!_calls.Remove(callId, out var pair)) return;
-                _endpoints.Remove(pair.A);
-                _endpoints.Remove(pair.B);
+                foreach (Guid token in endpoints.Where(p => p.Value.CallId == callId)
+                             .Select(p => p.Key).ToArray())
+                    endpoints.Remove(token);
             }
         }
 
         private void ReceiveLoop()
         {
             IPEndPoint remote = new(IPAddress.Any, 0);
-            while (!_stopped)
+            while (!stopped)
             {
                 try
                 {
-                    byte[] data = _udp.Receive(ref remote);
-                    if (!VoicePacket.TryParseHeader(
-                        data, out var type, out var token, out _, out _, out int payloadLen))
-                    {
-                        System.Diagnostics.Debug.WriteLine("[RELAY] Bad header");
+                    byte[] packet = udp.Receive(ref remote);
+                    if (!VoicePacket.TryParseHeader(packet, out var type, out Guid token,
+                        out _, out var codec, out int length) || codec != VoiceCodec.Pcm16kMono)
                         continue;
+
+                    IPEndPoint[] targets;
+                    Guid streamId;
+                    lock (gate)
+                    {
+                        if (!endpoints.TryGetValue(token, out Endpoint? sender)) continue;
+                        sender.Address = new IPEndPoint(remote.Address, remote.Port);
+                        if (type != VoicePacketType.Audio || length == 0 || length % 2 != 0) continue;
+                        streamId = sender.StreamId;
+                        targets = endpoints
+                            .Where(p => p.Key != token && p.Value.CallId == sender.CallId &&
+                                        p.Value.Address != null)
+                            .Select(p => p.Value.Address!).ToArray();
                     }
 
-                    IPEndPoint? targetEndPoint = null;
-                    lock (_lock)
+                    // Không chuyển token bí mật của người gửi tới các thành viên khác.
+                    streamId.TryWriteBytes(packet.AsSpan(1, 16));
+                    foreach (IPEndPoint target in targets)
                     {
-                        if (!_endpoints.TryGetValue(token, out var sender)) {
-                            System.Diagnostics.Debug.WriteLine($"[RELAY] Unknown token {token}");
-                            continue;
-                        }
-
-                        sender.EndPoint = new IPEndPoint(remote.Address, remote.Port);
-                        if (type != VoicePacketType.Audio)
-                        {
-                            System.Diagnostics.Debug.WriteLine($"[RELAY] KeepAlive from {remote}");
-                            continue;
-                        }
-                        if (_endpoints.TryGetValue(sender.PeerToken, out var peer))
-                            targetEndPoint = peer.EndPoint;
-                    }
-
-                    if (targetEndPoint != null)
-                    {
-                        VoicePacket.ClearToken(data);
-                        _udp.Send(data, VoicePacket.HeaderSize + payloadLen, targetEndPoint);
-                        int n = Interlocked.Increment(ref _relayed);
-                        if (n % 50 == 1)
-                            System.Diagnostics.Debug.WriteLine($"[RELAY] Relayed={n} -> {targetEndPoint} len={payloadLen}");
+                        try { udp.Send(packet, VoicePacket.HeaderSize + length, target); }
+                        catch (SocketException) { }
                     }
                 }
-                catch (SocketException) { if (_stopped) break; }
+                catch (SocketException) { if (stopped) break; }
                 catch (ObjectDisposedException) { break; }
-                catch (Exception ex) { System.Diagnostics.Debug.WriteLine("[RELAY ERR] " + ex.Message); }
             }
         }
 
         public void Dispose()
         {
-            _stopped = true;
-            try { _udp.Close(); } catch { }
-            _udp.Dispose();
-            lock (_lock)
-            {
-                _endpoints.Clear();
-                _calls.Clear();
-            }
+            stopped = true;
+            udp.Close();
+            udp.Dispose();
+            lock (gate) endpoints.Clear();
         }
     }
 }

@@ -1,5 +1,7 @@
-﻿using ChatProtocol;
+using ChatProtocol;
 using NAudio.Wave;
+using NAudio.Wave.SampleProviders;
+using System.Collections.Generic;
 using System;
 using System.Net.Sockets;
 using System.Threading;
@@ -16,7 +18,8 @@ namespace SampleChatApp
         private readonly UdpClient _udp;
         private readonly WaveIn _mic;
         private readonly WaveOut _speaker;
-        private readonly BufferedWaveProvider _playbackBuffer;
+        private readonly MixingSampleProvider _mixer;
+        private readonly Dictionary<Guid, (BufferedWaveProvider Buffer, ISampleProvider Source, DateTime Last)> _streams = new();
         private readonly Thread _receiveThread;
         private readonly System.Threading.Timer _keepAliveTimer;
 
@@ -44,13 +47,11 @@ namespace SampleChatApp
                     VoiceProtocol.BitsPerSample,
                     VoiceProtocol.Channels);
 
-                _playbackBuffer = new BufferedWaveProvider(format, TimeSpan.FromMilliseconds(300))
-                {
-                    DiscardOnBufferOverflow = true
-                };
+                _mixer = new MixingSampleProvider(WaveFormat.CreateIeeeFloatWaveFormat(
+                    VoiceProtocol.SampleRate, VoiceProtocol.Channels)) { ReadFully = true };
 
                 _speaker = new WaveOut { BufferMilliseconds = 80, NumberOfBuffers = 2 };
-                _speaker.Init(_playbackBuffer);
+                _speaker.Init(_mixer.ToWaveProvider());
 
                 _mic = new WaveIn
                 {
@@ -115,16 +116,40 @@ namespace SampleChatApp
                     byte[] data = _udp.Receive(ref remote);
                     if (IsSpeakerMuted) continue;
                     if (!VoicePacket.TryParseHeader(
-                        data, out var type, out _, out _, out _, out int payloadLen))
+                        data, out var type, out Guid streamId, out _, out var codec, out int payloadLen))
                         continue;
 
-                    if (type == VoicePacketType.Audio && payloadLen > 0 && payloadLen % 2 == 0)
-                        _playbackBuffer.AddSamples(data, VoicePacket.HeaderSize, payloadLen);
+                    if (type == VoicePacketType.Audio && streamId != Guid.Empty &&
+                        codec == _codec && payloadLen > 0 && payloadLen % 2 == 0)
+                        AddPlaybackSamples(streamId, data, payloadLen);
                 }
                 catch (SocketException) { if (_disposed) break; }
                 catch (ObjectDisposedException) { break; }
                 catch { /* bỏ qua gói lỗi */ }
             }
+        }
+
+        private void AddPlaybackSamples(Guid streamId, byte[] data, int length)
+        {
+            // Mỗi người có bộ đệm riêng để các giọng nói được trộn cùng lúc.
+            DateTime now = DateTime.UtcNow;
+            foreach (Guid old in new List<Guid>(_streams.Keys))
+            {
+                if (now - _streams[old].Last <= TimeSpan.FromSeconds(15)) continue;
+                _mixer.RemoveMixerInput(_streams[old].Source);
+                _streams.Remove(old);
+            }
+            if (!_streams.TryGetValue(streamId, out var stream))
+            {
+                if (_streams.Count >= 50) return;
+                var format = new WaveFormat(VoiceProtocol.SampleRate, VoiceProtocol.BitsPerSample, VoiceProtocol.Channels);
+                var buffer = new BufferedWaveProvider(format, TimeSpan.FromMilliseconds(300)) { DiscardOnBufferOverflow = true };
+                var source = buffer.ToSampleProvider();
+                _mixer.AddMixerInput(source);
+                stream = (buffer, source, now);
+            }
+            stream.Buffer.AddSamples(data, VoicePacket.HeaderSize, length);
+            _streams[streamId] = (stream.Buffer, stream.Source, now);
         }
 
         public void Dispose()

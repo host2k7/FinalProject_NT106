@@ -47,6 +47,7 @@ namespace ChatProtocol
             "BUSY" => "Người dùng đang trong cuộc gọi khác.",
             "OFFLINE" => "Người dùng hiện không trực tuyến.",
             "TIMEOUT" => "Không có phản hồi.",
+            "CALL_NOT_ACTIVE" => "Cuộc gọi nhóm đã kết thúc.",
             "DISCONNECTED" => "Mất kết nối trong cuộc gọi.",
             "NOT_FRIENDS" => "Chỉ có thể gọi cho bạn bè đã chấp nhận.",
             "ALREADY_IN_CALL" => "Bạn đang trong một cuộc gọi khác.",

@@ -283,6 +283,8 @@ namespace Server
                     }
                     case "GROUP_CREATE":
                         return HandleGroupCreate(payload);
+                    case "GROUP_ADD":
+                        return HandleGroupAdd(payload);
 
                     case "FRIEND_REQUESTS":
                     {
@@ -970,6 +972,7 @@ namespace Server
             public DateTime? LastAt { get; set; }
             public int UnreadCount { get; set; }
             public bool IsGroup { get; set; }
+            public bool VoiceActive { get; set; }
             public List<GroupMemberResponse>? Members { get; set; }
         }
 
@@ -1289,6 +1292,8 @@ namespace Server
         }
     }
 }
+
+
 
 
 

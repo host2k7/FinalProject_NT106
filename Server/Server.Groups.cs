@@ -338,6 +338,7 @@ namespace Server
                         LastAt = reader.IsDBNull(5) ? null : DateTime.SpecifyKind(reader.GetDateTime(5), DateTimeKind.Utc),
                         UnreadCount = reader.GetInt32(6),
                         IsGroup = true,
+                        VoiceActive = voiceCalls?.IsGroupActive(conversationId) ?? false,
                         Members = new List<GroupMemberResponse>()
                     });
                 }
@@ -381,3 +382,4 @@ namespace Server
         }
     }
 }
+
