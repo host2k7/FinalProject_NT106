@@ -35,6 +35,7 @@
 
   <ItemGroup>
     <Compile Include="..\..\Server\FileFraming.cs" Link="FileFraming.cs" />
+    <Compile Include="..\..\Server\ScreenFraming.cs" Link="ScreenFraming.cs" />
   </ItemGroup>
 
 </Project>
