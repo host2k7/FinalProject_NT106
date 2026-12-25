@@ -161,6 +161,11 @@ namespace Server
                     else HandleFileDownload(stream, writer, payload);
                     return;
                 }
+                if (command == "SCREEN")
+                {
+                    HandleScreen(client, stream, writer, payload);
+                    return;
+                }
                 if (command != "AUTH")
                 {
                     writer.WriteLine(ProcessSingleRequest(command, payload));

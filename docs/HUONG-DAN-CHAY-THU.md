@@ -83,7 +83,10 @@ Cần server đang chạy (bước 3):
 ```powershell
 dotnet test SampleChatApp.Tests --filter Category=Server    # code upload/download thật của client
 powershell -ExecutionPolicy Bypass -File docs\e2e-file-test.ps1 -UploadsDir .\Server\bin\Debug\net10.0-windows\uploads
+powershell -ExecutionPolicy Bypass -File docs\e2e-screen-test.ps1    # chia sẻ màn hình (cần chạy seed-demo.ps1 trước)
 ```
+
+Script chia sẻ màn hình kiểm tra: báo `SCREEN_ON`/`SCREEN_OFF` cho thành viên, mỗi nhóm chỉ 1 người chia sẻ (`ERR|BUSY`), nhiều người cùng xem nhận khung 300 KB nguyên vẹn, người ngoài / sai mật khẩu bị chặn, người chia sẻ dừng thì kết nối xem tự đóng và người khác chia sẻ tiếp được.
 
 Script e2e tự tạo tài khoản ngẫu nhiên, kết thúc bằng `TẤT CẢ PASS`. Nó kiểm tra: upload/download đúng từng byte, tin/file đẩy tới người nhận kể cả khi chưa mở cuộc trò chuyện, text chứa `|` giữ nguyên, danh sách có tin cuối + số chưa đọc (còn sau khi đăng nhập lại, về 0 sau khi mở), sắp xếp theo tin mới nhất, lịch sử tối đa 100 tin, người ngoài bị chặn, file rỗng, file > 50 MB, sai mật khẩu, tên file có ký tự xuống dòng, upload bị ngắt giữa chừng không để lại rác, tên file kiểu `..\..\evil.txt` bị bỏ đường dẫn.
 
@@ -118,6 +121,10 @@ powershell -ExecutionPolicy Bypass -File docs\ui-screenshot.ps1 -Exe .\SampleCha
 | 19 | bob gửi tin / file vào nhóm | alice và carol nhận ngay, tên người gửi hiển thị là username (kể cả người chưa là bạn của alice) |
 | 20 | dave (không trong nhóm) cố `JOIN` / `HISTORY` / `FILE_GET` với id nhóm | Bị `DENIED` / `ERR|DENIED` |
 | 21 | Đóng rồi mở lại app | Nhóm và lịch sử vẫn còn, badge chưa đọc đúng |
+| 22 | alice mở nhóm, bấm nút **màn hình** trên thanh tiêu đề | Thanh nổi "Bạn đang chia sẻ màn hình… / Dừng chia sẻ" hiện trên cùng; bob, carol được hỏi "alice đang chia sẻ màn hình… Bạn muốn xem không?" |
+| 23 | bob chọn *Yes* | Cửa sổ xem hiện màn hình alice (~5 khung/giây), kéo to nhỏ được |
+| 24 | carol bấm nút màn hình khi alice đang chia sẻ | Hỏi "alice đang chia sẻ màn hình. Bạn muốn xem không?" thay vì chia sẻ chồng |
+| 25 | alice bấm *Dừng chia sẻ* (hoặc đóng app) | Cửa sổ xem của bob hiện "Đã dừng chia sẻ màn hình."; bob chia sẻ được ngay sau đó |
 
 File tạm khi xem/mở nằm ở `%TEMP%\ChatAppPreview\<pid>`, dữ liệu WebView2 ở `%LOCALAPPDATA%\ChatApp\WebView2\<pid>`; app tự dọn khi thoát và khi khởi động lại.
 ## 7. Chạy trên máy ảo / 2 máy khác nhau
