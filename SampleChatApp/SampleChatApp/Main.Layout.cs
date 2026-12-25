@@ -142,6 +142,7 @@ namespace SampleChatApp
             var headerButtons = new (string glyph, string tip, Action? onClick)[]
             {
                 (Theme.Glyph.AddFriend, "Thêm thành viên nhóm", () => _ = AddGroupMembersAsync()),
+                (Theme.Glyph.Screen, "Chia sẻ màn hình", () => _ = ToggleScreenShareAsync()),
                 (Theme.Glyph.Copy,  "Sao chép",  null),
                 (Theme.Glyph.Video, "Gọi video", null),
                 (Theme.Glyph.Phone, "Gọi thoại", () => StartVoiceCall())

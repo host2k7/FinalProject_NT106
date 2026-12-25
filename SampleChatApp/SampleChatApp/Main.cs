@@ -602,6 +602,11 @@ namespace SampleChatApp
                         if (!IsDisposed && IsHandleCreated)
                             BeginInvoke(new Action(() => voiceCall?.HandleServerLine(line)));
                     }
+                    else if (line.StartsWith("SCREEN_", StringComparison.Ordinal))
+                    {
+                        if (line.StartsWith("SCREEN_ON|", StringComparison.Ordinal) && !IsDisposed && IsHandleCreated)
+                            BeginInvoke(new Action(() => OnScreenShareStarted(line)));
+                    }
                     else if (line.StartsWith("GROUP_UPDATED|", StringComparison.Ordinal))
                     {
                         if (!IsDisposed && IsHandleCreated)
@@ -657,6 +662,7 @@ namespace SampleChatApp
         private void Main_FormClosed(object? sender, FormClosedEventArgs e)
         {
             closing = true;
+            StopScreenShare();
             voiceCall?.Dispose();
             try { chatSocket?.Shutdown(SocketShutdown.Both); } catch { }
             try { chatReader?.Dispose(); } catch { }

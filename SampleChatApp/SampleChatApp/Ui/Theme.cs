@@ -42,6 +42,7 @@ namespace SampleChatApp.Ui
             public const string Phone = "\uE717";
             public const string Video = "\uE714";
             public const string Copy = "\uE8C8";
+            public const string Screen = "\uE7F4";
             public const string Document = "\uE8A5";
             public const string Picture = "\uE8B9";
             public const string Download = "\uE896";
