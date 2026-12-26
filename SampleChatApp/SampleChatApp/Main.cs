@@ -29,7 +29,7 @@ namespace SampleChatApp
         private readonly string email_login;
         private readonly string password_login;
         private readonly ConversationList conversations = new();
-        private readonly Label contactHeader = new();
+        private readonly ConversationTabs conversationTabs = new();
         private int openVersion; // tăng mỗi lần mở cuộc trò chuyện; kết quả tải cũ về muộn thì bỏ qua
         private readonly object sendLock = new();
 
@@ -303,9 +303,18 @@ namespace SampleChatApp
         /// </summary>
         private void InitializeContactList()
         {
-            contactHeader.Text = "TIN NHẮN TRỰC TIẾP";
-            contactHeader.Dock = DockStyle.Top;
-            contactHeader.TextAlign = ContentAlignment.MiddleLeft;
+            conversationTabs.Dock = DockStyle.Top;
+            conversationTabs.SelectionChanged += (_, _) =>
+            {
+                conversations.ShowGroups = conversationTabs.GroupsSelected;
+                timkiemtxtbox.PlaceholderText = conversationTabs.GroupsSelected ? "Tìm nhóm" : "Tìm bạn bè";
+            };
+            // Danh sách tự đổi tab (vd mở nhóm vừa tạo) thì tab trên cũng đổi theo.
+            conversations.Changed += (_, _) =>
+            {
+                conversationTabs.GroupsSelected = conversations.ShowGroups;
+                conversationTabs.SetUnread(conversations.UnreadIn(groups: false), conversations.UnreadIn(groups: true));
+            };
 
             conversations.Dock = DockStyle.Fill;
             conversations.MyEmail = email_login;
@@ -313,7 +322,7 @@ namespace SampleChatApp
             timkiemtxtbox.TextChanged += (_, _) => conversations.ApplyFilter(timkiemtxtbox.Text);
 
             danhsachlienhe.Controls.Add(conversations);
-            danhsachlienhe.Controls.Add(contactHeader);
+            danhsachlienhe.Controls.Add(conversationTabs);
         }
 
         /// <summary>

@@ -78,7 +78,7 @@ namespace SampleChatApp
                 e.Graphics.DrawLine(pen, 0, timkiem.Height - 1, timkiem.Width, timkiem.Height - 1);
             };
 
-            timkiemtxtbox.PlaceholderText = "Tìm cuộc trò chuyện";
+            timkiemtxtbox.PlaceholderText = "Tìm bạn bè";
             timkiemtxtbox.Bounds = new Rectangle(36, 16, 200, 24);
             timkiemtxtbox.Anchor = AnchorStyles.Left | AnchorStyles.Top | AnchorStyles.Right;
             RoundedPanel searchHost = (RoundedPanel)Theme.StyleInput(timkiemtxtbox, Theme.Nav);
@@ -103,11 +103,6 @@ namespace SampleChatApp
             danhsachlienhe.Dock = DockStyle.Fill;
             danhsachlienhe.BackColor = Theme.List;
             danhsachlienhe.BorderStyle = BorderStyle.None;
-            contactHeader.BackColor = Theme.List;
-            contactHeader.ForeColor = Theme.Faint;
-            contactHeader.Font = new Font("Segoe UI Semibold", 8.5F);
-            contactHeader.Padding = new Padding(16, 6, 0, 0);
-            contactHeader.Height = 36;
             danhsachlienhe.BringToFront();
         }
 

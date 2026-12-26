@@ -37,9 +37,27 @@ namespace SampleChatApp.Ui
         private string filter = "";
         private int hoverIndex = -1;
         private bool rebuilding;
+        private bool showGroups;
 
         public string MyEmail { get; set; } = "";
         public ConversationItem? Selected => SelectedItem as ConversationItem;
+
+        // Phát sau mỗi lần danh sách/số chưa đọc đổi, để tab "Cá nhân"/"Nhóm" cập nhật huy hiệu.
+        public event EventHandler? Changed;
+
+        // false = tab Cá nhân (bạn bè), true = tab Nhóm.
+        public bool ShowGroups
+        {
+            get => showGroups;
+            set
+            {
+                if (showGroups == value) return;
+                showGroups = value;
+                Rebuild(Selected?.Email);
+            }
+        }
+
+        public int UnreadIn(bool groups) => all.Where(i => i.IsGroup == groups).Sum(i => i.UnreadCount);
 
         public ConversationList()
         {
@@ -78,6 +96,8 @@ namespace SampleChatApp.Ui
         // Chọn cuộc trò chuyện theo id (vd. nhóm vừa tạo); phát SelectedIndexChanged như người dùng bấm.
         public bool SelectConversation(int conversationId)
         {
+            if (FindByConversation(conversationId) is ConversationItem target)
+                ShowGroups = target.IsGroup; // nhóm vừa tạo nằm ở tab Nhóm
             int idx = base.Items.Cast<object>().ToList()
                 .FindIndex(o => o is ConversationItem c && c.ConversationId == conversationId);
             if (idx < 0) return false;
@@ -129,6 +149,7 @@ namespace SampleChatApp.Ui
             if (item == null || item.UnreadCount == 0) return;
             item.UnreadCount = 0;
             Invalidate();
+            Changed?.Invoke(this, EventArgs.Empty);
         }
 
         private void Rebuild(string? selectedEmail)
@@ -138,11 +159,17 @@ namespace SampleChatApp.Ui
             {
                 BeginUpdate();
                 base.Items.Clear();
-                foreach (var item in all)
+                bool anyInTab = false;
+                foreach (var item in all.Where(i => i.IsGroup == showGroups))
+                {
+                    anyInTab = true;
                     if (filter.Length == 0 || item.Username.Contains(filter, StringComparison.OrdinalIgnoreCase))
                         base.Items.Add(item);
+                }
                 if (base.Items.Count == 0)
-                    base.Items.Add(all.Count == 0 ? "Chưa có bạn bè. Bấm biểu tượng kết bạn để thêm." : "Không tìm thấy username phù hợp.");
+                    base.Items.Add(anyInTab ? "Không tìm thấy cuộc trò chuyện phù hợp."
+                        : showGroups ? "Chưa có nhóm nào. Bấm + để tạo nhóm."
+                        : "Chưa có bạn bè. Bấm biểu tượng kết bạn để thêm.");
                 if (selectedEmail != null)
                 {
                     int idx = base.Items.Cast<object>().ToList().FindIndex(o =>
@@ -152,6 +179,7 @@ namespace SampleChatApp.Ui
                 EndUpdate();
             }
             finally { rebuilding = false; }
+            Changed?.Invoke(this, EventArgs.Empty);
         }
 
         protected override void OnMouseMove(MouseEventArgs e)
