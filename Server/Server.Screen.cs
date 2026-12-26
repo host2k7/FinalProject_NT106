@@ -83,6 +83,7 @@ namespace Server
             }
 
             writer.WriteLine("OK");
+            DateTime startedAt = DateTime.UtcNow;
             AddMessage($"Conversation {conversationId}: {email} bắt đầu chia sẻ màn hình.");
             PushToMembers(conversationId, $"SCREEN_ON|{conversationId}|{email}");
             try
@@ -108,7 +109,34 @@ namespace Server
                 foreach (ScreenViewer viewer in viewers) viewer.Close();
                 PushToMembers(conversationId, $"SCREEN_OFF|{conversationId}|{email}");
                 AddMessage($"Conversation {conversationId}: {email} dừng chia sẻ màn hình.");
+                SaveScreenShareHistory(conversationId, email, DateTime.UtcNow - startedAt);
             }
+        }
+
+        // Ghi một tin vào lịch sử chat (người gửi = người chia sẻ) như tin thường, để ai mở lại cũng thấy.
+        private void SaveScreenShareHistory(int conversationId, string email, TimeSpan duration)
+        {
+            try
+            {
+                string text = ScreenShareSummary(duration);
+                var (messageId, sentAt) = SaveMessage(conversationId, email, text);
+                PushToParticipants(conversationId, messageId,
+                    $"MSG|{conversationId}|{email}|{FormatUtc(sentAt)}|{text}");
+            }
+            catch (Exception ex)
+            {
+                AddMessage("Không lưu được lịch sử chia sẻ màn hình: " + ex.Message);
+            }
+        }
+
+        internal static string ScreenShareSummary(TimeSpan duration)
+        {
+            if (duration < TimeSpan.FromSeconds(1)) return "Đã chia sẻ màn hình (dưới 1 giây).";
+            var parts = new List<string>();
+            if (duration.Hours + duration.Days * 24 > 0) parts.Add($"{duration.Hours + duration.Days * 24} giờ");
+            if (duration.Minutes > 0) parts.Add($"{duration.Minutes} phút");
+            if (duration.Seconds > 0) parts.Add($"{duration.Seconds} giây");
+            return $"Đã chia sẻ màn hình ({string.Join(" ", parts)}).";
         }
 
         private void ViewScreen(Stream stream, StreamWriter writer, int conversationId)
