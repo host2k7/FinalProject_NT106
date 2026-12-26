@@ -86,6 +86,11 @@ $end = Read-Frame $bobView.S
 Check ($end -eq 'EOF') "alice dừng: kết nối xem của bob tự đóng ($end)"
 $off = Wait-Line $bobChat 'SCREEN_OFF'
 Check ($off -eq "SCREEN_OFF|$group|$alice") "bob được báo dừng: $off"
+$hist = Wait-Line $bobChat "MSG|$group|$alice|"
+Check ($hist -like "*|Đã chia sẻ màn hình (*).") "bob nhận tin lịch sử chia sẻ: $hist"
+$h = Req 'HISTORY' ([ordered]@{ Email = $carol; Password = $pw; ConversationId = $group })
+$msgs = $utf8.GetString([Convert]::FromBase64String($h.Substring(5))) | ConvertFrom-Json
+Check (@($msgs | Where-Object { $_.MessageText -like 'Đã chia sẻ màn hình (*' }).Count -eq 1) "lịch sử nhóm có đúng 1 dòng 'Đã chia sẻ màn hình'"
 $bobView.C.Close(); $carolView.C.Close()
 
 $again = Open-Screen $bob $pw $group 'share'
