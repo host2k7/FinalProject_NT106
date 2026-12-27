@@ -178,12 +178,7 @@ public partial class Server
                     if (sql.ExecuteNonQuery() != 1) return "ERR|RESET_INVALID";
                 }
                 // Đóng các phiên chat đang tồn tại của tài khoản đã đổi mật khẩu.
-                ChatSession[] active;
-                lock (sessionsLock)
-                    active = sessions.Where(s => string.Equals(s.Email.Trim(), target.Email,
-                        StringComparison.OrdinalIgnoreCase)).ToArray();
-                foreach (var session in active)
-                    try { session.Socket.Close(); } catch { }
+                DisconnectUser(target.Email);
                 return "OK|PASSWORD_RESET";
 
             default:

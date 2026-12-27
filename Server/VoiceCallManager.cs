@@ -48,6 +48,13 @@ namespace Server
 
         public bool IsGroupActive(int groupId) => GetGroupCallId(groupId) != null;
 
+        public Dictionary<int, string> GetGroupCalls()
+        {
+            lock (gate)
+                return calls.Values.Where(c => c.GroupId.HasValue)
+                    .ToDictionary(c => c.GroupId!.Value, c => c.Id);
+        }
+
         public bool HandleCommand(VoiceSession session, string line)
         {
             if (!line.StartsWith("CALL_", StringComparison.Ordinal)) return false;

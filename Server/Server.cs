@@ -9,7 +9,7 @@ using System.Security.Cryptography;
 
 namespace Server
 {
-    public partial class Server : Form
+    public partial class Server
     {
         private readonly object sessionsLock = new();
         private readonly List<ChatSession> sessions = new();
@@ -76,44 +76,27 @@ namespace Server
             }
         }
 
-        // Khởi tạo server và bắt đầu lắng nghe client.
-        public Server()
-        {
-            InitializeComponent();
-            Connect();
-        }
-
         // Mở socket server và bắt đầu nhận kết nối.
         private string DbConnectionString = "";
         private static readonly string UploadsDir = Path.Combine(AppContext.BaseDirectory, "uploads");
 
-        private void Connect()
+        // Dùng chung cho bản WinForms và bản headless; lỗi thì ném exception cho nơi gọi.
+        private void StartServer()
         {
-            try
-            {
-                DbConnectionString = Environment.GetEnvironmentVariable("CHATAPP_SQL_CONNECTION")
-                    ?? @"Server=(localdb)\MSSQLLocalDB;Database=ChatApp;Integrated Security=True;TrustServerCertificate=True;";
-                Directory.CreateDirectory(UploadsDir);
+            if (string.IsNullOrWhiteSpace(DbConnectionString))
+                throw new InvalidOperationException("Chưa cấu hình CHATAPP_SQL_CONNECTION.");
 
-                if (string.IsNullOrWhiteSpace(DbConnectionString))
-                    throw new InvalidOperationException(
-                        "Chưa cấu hình CHATAPP_SQL_CONNECTION.");
+            Directory.CreateDirectory(UploadsDir);
+            EnsureChatTables();
+            EnsureGroupTables();
 
-                EnsureChatTables();
-                EnsureGroupTables();
-
-                server = new Socket(AddressFamily.InterNetwork,
-                    SocketType.Stream, ProtocolType.Tcp);
-                server.Bind(new IPEndPoint(IPAddress.Any, 9999));
-                server.Listen(100);
-                StartVoiceService();
-                new Thread(ListenForClients) { IsBackground = true }.Start();
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show("Không khởi động được server: " + ex.Message,
-                    "Lỗi server", MessageBoxButtons.OK, MessageBoxIcon.Error);
-            }
+            server = new Socket(AddressFamily.InterNetwork,
+                SocketType.Stream, ProtocolType.Tcp);
+            server.Bind(new IPEndPoint(IPAddress.Any, 9999));
+            server.Listen(100);
+            StartCluster();
+            StartVoiceService();
+            new Thread(ListenForClients) { IsBackground = true }.Start();
         }
 
         // Chấp nhận client mới và tạo luồng xử lý.
@@ -190,6 +173,7 @@ namespace Server
 
                 session = new ChatSession(client, credentials.Email, writer);
                 lock (sessionsLock) sessions.Add(session);
+                PublishPresence();
                 session.Send("OK|AUTH");
                 AddMessage($"{session.Email} đã kết nối.");
 
@@ -257,6 +241,7 @@ namespace Server
                     }
                     // Gọi ngoài sessionsLock để tránh deadlock với VoiceCallManager._lock và tránh chặn mạng.
                     HandleVoiceDisconnect(session);
+                    PublishPresence();
 
                     AddMessage($"{session.Email} đã ngắt kết nối.");
                     foreach (int roomId in removedRooms)
@@ -1220,29 +1205,11 @@ namespace Server
             return result;
         }
 
-        // Hiển thị trạng thái hoặc tin nhắn trên giao diện server.
-        private void AddMessage(string text)
-        {
-            if (IsDisposed || !IsHandleCreated) return;
-            if (InvokeRequired)
-            {
-                BeginInvoke(new Action(() => AddMessage(text)));
-                return;
-            }
-            listView1.Items.Add(new ListViewItem(text));
-        }
-
-        // Xử lý nút gửi trên giao diện server.
-        private void sendbtn_Click(object sender, EventArgs e)
-        {
-            // Không phát thông báo toàn phòng trong chế độ conversation riêng.
-            clienttxtbox.Clear();
-        }
-
         // Dọn socket và các phòng khi server đóng.
-        private void Server_FormClosed(object? sender, FormClosedEventArgs e)
+        private void StopServer()
         {
             StopVoiceService();
+            StopCluster();
             closing = true;
             try { server?.Close(); } catch { }
             List<ChatSession> active;
@@ -1278,6 +1245,7 @@ namespace Server
         private sealed class ChatSession
         {
             private readonly object writeLock = new();
+            public string Id { get; } = Guid.NewGuid().ToString("N");
             public Socket Socket { get; }
             public string Email { get; }
             public StreamWriter Writer { get; }
