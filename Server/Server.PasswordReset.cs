@@ -95,10 +95,10 @@ public partial class Server
             if (sep > 0)
             {
                 try { response = ProcessPasswordReset(line[..sep], line[(sep + 1)..]); }
-                catch
+                catch (Exception ex)
                 {
                     // Không ghi nội dung payload, OTP, token, mật khẩu hay thông tin SMTP vào log.
-                    AddMessage("Lỗi xử lý phục hồi mật khẩu (kiểm tra cấu hình SQL/SMTP).");
+                    AddMessage("Lỗi xử lý phục hồi mật khẩu (kiểm tra cấu hình SQL/SMTP): " + ex.GetType().Name + ": " + ex.Message);
                     response = "ERR|SERVER";
                 }
             }
@@ -172,7 +172,7 @@ public partial class Server
                     """, con))
                 {
                     sql.Parameters.Add("@hash", SqlDbType.NVarChar, 256).Value = hash;
-                    sql.Parameters.Add("@id", SqlDbType.Int).Value = target.Id;
+                    sql.Parameters.Add("@id", SqlDbType.BigInt).Value = target.Id;
                     sql.Parameters.Add("@email", SqlDbType.NVarChar, 320).Value = target.Email;
                     con.Open();
                     if (sql.ExecuteNonQuery() != 1) return "ERR|RESET_INVALID";
@@ -191,7 +191,7 @@ public partial class Server
         MailAddress.TryCreate(email, out var address) &&
         string.Equals(address.Address, email, StringComparison.OrdinalIgnoreCase);
 
-    private (int Id, string Email)? FindResetAccount(string email)
+    private (long Id, string Email)? FindResetAccount(string email)
     {
         using var con = new SqlConnection(DbConnectionString);
         using var cmd = new SqlCommand("SELECT UserId, email FROM dbo.TaiKhoan WHERE email = @email;", con);
@@ -203,7 +203,7 @@ public partial class Server
         // Gửi tới địa chỉ gốc, không gửi tới một alias do collation SQL coi là bằng nhau.
         if (!string.Equals(stored, email, StringComparison.OrdinalIgnoreCase) || !ValidResetEmail(stored))
             return null;
-        return (reader.GetInt32(0), stored);
+        return (Convert.ToInt64(reader.GetValue(0)), stored);
     }
 
     private static bool ResetMailConfigured() =>
