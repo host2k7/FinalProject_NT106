@@ -80,14 +80,10 @@ namespace Server
             tx.Commit();
 
             // Cập nhật danh sách nhóm cho cả thành viên mới đang trực tuyến.
-            foreach (string email in members)
-                foreach (var session in GetOnlineVoiceSessions(email))
-                    session.Send($"GROUP_UPDATED|{id}");
-            string? activeCall = voiceCalls?.GetGroupCallId(id);
+            Publish(members.ToList(), id, 0, $"GROUP_UPDATED|{id}");
+            string? activeCall = GetActiveGroupCall(id);
             if (activeCall != null)
-                foreach (string email in added)
-                    foreach (var session in GetOnlineVoiceSessions(email))
-                        session.Send($"CALL_GROUP_AVAILABLE|{id}|{activeCall}");
+                Publish(added, id, 0, $"CALL_GROUP_AVAILABLE|{id}|{activeCall}");
             return "OK|GROUP_ADD";
         }
     }

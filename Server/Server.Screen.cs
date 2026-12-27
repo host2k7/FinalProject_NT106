@@ -168,13 +168,7 @@ namespace Server
         // Gửi một dòng tới mọi session đang online của các thành viên (không đánh dấu đã đọc).
         private void PushToMembers(int conversationId, string line)
         {
-            List<string> members = GetMembers(conversationId);
-            List<ChatSession> recipients;
-            lock (sessionsLock)
-                recipients = sessions
-                    .Where(s => members.Contains(s.Email.Trim(), StringComparer.OrdinalIgnoreCase))
-                    .ToList();
-            foreach (ChatSession recipient in recipients) recipient.Send(line);
+            Publish(GetMembers(conversationId), conversationId, 0, line);
         }
     }
 }

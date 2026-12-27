@@ -1,0 +1,4 @@
+*
+!Server/*.cs
+!ServerHeadless/*.cs
+!ServerHeadless/*.csproj

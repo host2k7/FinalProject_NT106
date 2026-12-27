@@ -1,0 +1,66 @@
+x-server: &server
+  image: chat-server
+  env_file: .env
+  volumes:
+    - uploads:/app/uploads
+  extra_hosts:
+    - "host.docker.internal:host-gateway" # DB chạy trên máy host
+  depends_on: [redis]
+  restart: unless-stopped
+
+services:
+  app: # chat, file; tăng giảm bằng --scale app=N (tối đa 10)
+    <<: *server
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    environment:
+      CHATAPP_REDIS: redis:6379,abortConnect=false
+  media: # cuộc gọi và chia sẻ màn hình, chỉ chạy 1
+    <<: *server
+    pull_policy: never # dùng image do app build
+    environment:
+      CHATAPP_REDIS: redis:6379,abortConnect=false
+      CHATAPP_ROLE: media
+      CHATAPP_RESET_CERT_PATH: /certs/reset.pfx
+    volumes:
+      - uploads:/app/uploads
+      - ./certs:/certs:ro
+    ports:
+      - "10000:10000/udp"
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+  lb:
+    image: haproxy:3.0-alpine
+    ports:
+      - "9999:9999"
+    volumes:
+      - ./haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+    depends_on: [app, media]
+    restart: unless-stopped
+
+  # SQL Server kèm theo, chỉ bật khi dùng --profile db (cần máy từ 4 GB RAM).
+  db:
+    profiles: [db]
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: ${SA_PASSWORD:-}
+    volumes:
+      - dbdata:/var/opt/mssql
+    restart: unless-stopped
+  db-init:
+    profiles: [db]
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    environment:
+      SQLCMDPASSWORD: ${SA_PASSWORD:-}
+    entrypoint:
+      - /bin/bash
+      - -c
+      - until /opt/mssql-tools18/bin/sqlcmd -C -S db -U sa -b -Q "IF DB_ID('ChatApp') IS NULL CREATE DATABASE ChatApp"; do sleep 3; done
+    depends_on: [db]
+
+volumes:
+  uploads:
+  dbdata:

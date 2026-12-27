@@ -147,22 +147,7 @@ namespace Server
         {
             List<string> members = GetMembers(conversationId);
             if (members.Count == 0) return;
-
-            List<ChatSession> recipients;
-            List<string> viewers;
-            lock (sessionsLock)
-            {
-                recipients = sessions
-                    .Where(s => members.Contains(s.Email.Trim(), StringComparer.OrdinalIgnoreCase))
-                    .ToList();
-                viewers = recipients.Where(s => s.ConversationId == conversationId)
-                    .Select(s => s.Email.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-            }
-
-            foreach (string viewer in viewers)
-                MarkRead(conversationId, viewer, messageId);
-            foreach (var recipient in recipients)
-                recipient.Send(line);
+            Publish(members, conversationId, messageId, line);
         }
 
         private sealed class ActiveRoom
@@ -338,7 +323,7 @@ namespace Server
                         LastAt = reader.IsDBNull(5) ? null : DateTime.SpecifyKind(reader.GetDateTime(5), DateTimeKind.Utc),
                         UnreadCount = reader.GetInt32(6),
                         IsGroup = true,
-                        VoiceActive = voiceCalls?.IsGroupActive(conversationId) ?? false,
+                        VoiceActive = GetActiveGroupCall(conversationId) != null,
                         Members = new List<GroupMemberResponse>()
                     });
                 }
