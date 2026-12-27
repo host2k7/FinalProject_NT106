@@ -205,8 +205,7 @@ namespace SampleChatApp
     // IP server: đặt biến môi trường CHATAPP_HOST (vd IP public của máy ảo), mặc định chạy local.
     internal static class ServerApi
     {
-        internal static readonly string Host =
-            Environment.GetEnvironmentVariable("CHATAPP_HOST") is { Length: > 0 } h ? h : "127.0.0.1";
+        internal static readonly string Host = "20.2.210.4";
         internal const int Port = 9999;
 
         // Kết nối riêng: header FILE_UP -> chờ READY -> gửi byte thô -> trả dòng kết quả của server.
