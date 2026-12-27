@@ -91,7 +91,8 @@ namespace Server
         {
             try
             {
-                DbConnectionString = "Server=tcp:sampledatabase-myproject.database.windows.net,1433;Initial Catalog=SampleDatabase;Persist Security Info=False;User ID=adminyouguess;Password=H@ck3rmutr@ng!@#;MultipleActiveResultSets=False;Encrypt=True;TrustServerCertificate=False;Connection Timeout=30;";
+                DbConnectionString = Environment.GetEnvironmentVariable("CHATAPP_SQL_CONNECTION")
+                    ?? @"Server=(localdb)\MSSQLLocalDB;Database=ChatApp;Integrated Security=True;TrustServerCertificate=True;";
                 Directory.CreateDirectory(UploadsDir);
 
                 if (string.IsNullOrWhiteSpace(DbConnectionString))
@@ -142,6 +143,11 @@ namespace Server
                 var stream = new NetworkStream(client, ownsSocket: false);
                 // Đọc dòng đầu trước khi tạo StreamReader để byte thô của file không bị đọc lố vào buffer.
                 string firstLine = FileFraming.ReadHeaderLine(stream) ?? "";
+                if (firstLine == "PASSWORD_RESET_TLS")
+                {
+                    HandlePasswordResetTls(client, stream);
+                    return;
+                }
                 using var reader = new StreamReader(stream, Encoding.UTF8, false, 1024, leaveOpen: true);
                 using var writer = new StreamWriter(stream, new UTF8Encoding(false)) { AutoFlush = true };
 
