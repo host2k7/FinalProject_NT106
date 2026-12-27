@@ -1,0 +1,615 @@
+diff --git a/.gitattributes b/.gitattributes
+new file mode 100644
+index 0000000..b844dc8
+--- /dev/null
++++ b/.gitattributes
+@@ -0,0 +1,3 @@
++# Git Bash/Windows: các file chạy trên Linux phải giữ xuống dòng LF
++*.sh text eol=lf
++deploy/haproxy.cfg text eol=lf
+diff --git a/.gitignore b/.gitignore
+index 2e040f0..46f82fb 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -11,3 +11,8 @@
+ 
+ # Test results
+ [Tt]est[Rr]esults/
++
++# Khóa bí mật
++*.pem
++*.pfx
++deploy/certs/
+diff --git a/SampleChatApp/SampleChatApp/Main.cs b/SampleChatApp/SampleChatApp/Main.cs
+index cff2deb..647eca6 100644
+--- a/SampleChatApp/SampleChatApp/Main.cs
++++ b/SampleChatApp/SampleChatApp/Main.cs
+@@ -522,7 +522,7 @@ namespace SampleChatApp
+                     SocketType.Stream, ProtocolType.Tcp);
+                 socket.Connect(ServerApi.Host, ServerApi.Port);
+                 chatSocket = socket;
+-                var stream = new NetworkStream(socket, ownsSocket: false);
++                Stream stream = ServerApi.Secure(new NetworkStream(socket, ownsSocket: false));
+                 chatReader = new StreamReader(stream, Encoding.UTF8, false, 1024, leaveOpen: true);
+                 chatWriter = new StreamWriter(stream, new UTF8Encoding(false)) { AutoFlush = true };
+                 SendServerCommand("AUTH|" + ServerApi.EncodePayload(new CredentialsPayload
+diff --git a/SampleChatApp/SampleChatApp/SampleChatApp.csproj b/SampleChatApp/SampleChatApp/SampleChatApp.csproj
+index 613b463..13d7b08 100644
+--- a/SampleChatApp/SampleChatApp/SampleChatApp.csproj
++++ b/SampleChatApp/SampleChatApp/SampleChatApp.csproj
+@@ -35,6 +35,7 @@
+ 
+   <ItemGroup>
+     <Compile Include="..\..\Server\FileFraming.cs" Link="FileFraming.cs" />
++    <Compile Include="..\..\Server\SecureChannel.cs" Link="SecureChannel.cs" />
+     <Compile Include="..\..\Server\ScreenFraming.cs" Link="ScreenFraming.cs" />
+   </ItemGroup>
+ 
+diff --git a/SampleChatApp/SampleChatApp/ScreenShare.cs b/SampleChatApp/SampleChatApp/ScreenShare.cs
+index 19e1ce8..5fd087e 100644
+--- a/SampleChatApp/SampleChatApp/ScreenShare.cs
++++ b/SampleChatApp/SampleChatApp/ScreenShare.cs
+@@ -11,7 +11,7 @@ namespace SampleChatApp
+     internal sealed class ScreenConnection : IDisposable
+     {
+         private readonly TcpClient client;
+-        public NetworkStream Stream { get; }
++        public Stream Stream { get; }
+         public string Response { get; }
+ 
+         private sealed class ScreenPayload : CredentialsPayload
+@@ -20,10 +20,10 @@ namespace SampleChatApp
+             public string Role { get; set; } = "";
+         }
+ 
+-        private ScreenConnection(TcpClient client, string response)
++        private ScreenConnection(TcpClient client, Stream stream, string response)
+         {
+             this.client = client;
+-            Stream = client.GetStream();
++            Stream = stream;
+             Response = response;
+         }
+ 
+@@ -34,14 +34,14 @@ namespace SampleChatApp
+             try
+             {
+                 client.Connect(ServerApi.Host, ServerApi.Port);
+-                NetworkStream stream = client.GetStream();
++                Stream stream = ServerApi.Secure(client.GetStream(), SecureChannel.MediaPreface);
+                 string line = "SCREEN|" + ServerApi.EncodePayload(new ScreenPayload
+                 {
+                     Email = creds.Email, Password = creds.Password,
+                     ConversationId = conversationId, Role = role
+                 }) + "\n";
+                 stream.Write(Encoding.UTF8.GetBytes(line));
+-                return new ScreenConnection(client, FileFraming.ReadHeaderLine(stream) ?? "ERR|NO_RESPONSE");
++                return new ScreenConnection(client, stream, FileFraming.ReadHeaderLine(stream) ?? "ERR|NO_RESPONSE");
+             }
+             catch
+             {
+diff --git a/SampleChatApp/SampleChatApp/Start.cs b/SampleChatApp/SampleChatApp/Start.cs
+index 421541e..b2d8af4 100644
+--- a/SampleChatApp/SampleChatApp/Start.cs
++++ b/SampleChatApp/SampleChatApp/Start.cs
+@@ -209,13 +209,18 @@ namespace SampleChatApp
+             Environment.GetEnvironmentVariable("CHATAPP_HOST") is { Length: > 0 } h ? h : "127.0.0.1";
+         internal const int Port = 9999;
+ 
++        // Bắt tay RSA rồi trả về stream tự mã hóa/giải mã (Server/SecureChannel.cs).
++        internal static Stream Secure(Stream raw, string preface = SecureChannel.AppPreface) =>
++            SecureChannel.ConnectAsClient(raw,
++                Environment.GetEnvironmentVariable("CHATAPP_SERVER_KEY_SHA256") ?? "", preface);
++
+         // Kết nối riêng: header FILE_UP -> chờ READY -> gửi byte thô -> trả dòng kết quả của server.
+         internal static string UploadFile(CredentialsPayload creds, int conversationId, string path, IProgress<long>? progress)
+         {
+             var info = new FileInfo(path);
+             using var client = new TcpClient();
+             client.Connect(Host, Port);
+-            using NetworkStream stream = client.GetStream();
++            using Stream stream = Secure(client.GetStream());
+ 
+             WriteRawLine(stream, "FILE_UP|" + EncodePayload(new FileUploadPayload
+             {
+@@ -238,7 +243,7 @@ namespace SampleChatApp
+         {
+             using var client = new TcpClient();
+             client.Connect(Host, Port);
+-            using NetworkStream stream = client.GetStream();
++            using Stream stream = Secure(client.GetStream());
+ 
+             WriteRawLine(stream, "FILE_GET|" + EncodePayload(new FileDownloadPayload
+             {
+@@ -277,7 +282,7 @@ namespace SampleChatApp
+         {
+             using var client = new TcpClient();
+             client.Connect(Host, Port);
+-            using NetworkStream stream = client.GetStream();
++            using Stream stream = Secure(client.GetStream());
+             using var reader = new StreamReader(stream, Encoding.UTF8, false, 1024, leaveOpen: true);
+             using var writer = new StreamWriter(stream, new UTF8Encoding(false)) { AutoFlush = true };
+ 
+diff --git a/Server/SecureBus.cs b/Server/SecureBus.cs
+new file mode 100644
+index 0000000..d74a87b
+--- /dev/null
++++ b/Server/SecureBus.cs
+@@ -0,0 +1,71 @@
++using System.Security.Cryptography;
++using System.Text.Json;
++
++namespace Server
++{
++    // Lớp mã hóa Server <-> Redis <-> Server. Redis chỉ thấy phong bì đã khóa.
++    // Mỗi tin: khóa AES mới -> mã hóa nội dung; RSA-OAEP khóa lại khóa AES; RSA-PSS ký cả phong bì.
++    internal sealed class SecureBus(RSA clusterKey)
++    {
++        private static readonly TimeSpan MaxAge = TimeSpan.FromSeconds(30);
++        private readonly Dictionary<Guid, DateTimeOffset> seen = new();
++
++        private sealed record Envelope(byte[] Key, byte[] Nonce, byte[] Data, byte[] Tag, byte[] Signature);
++        private sealed record Content(Guid Id, DateTimeOffset SentAt, string Body);
++
++        public string Seal(string body, DateTimeOffset? now = null)
++        {
++            byte[] plain = JsonSerializer.SerializeToUtf8Bytes(
++                new Content(Guid.NewGuid(), now ?? DateTimeOffset.UtcNow, body));
++            byte[] aesKey = RandomNumberGenerator.GetBytes(32);
++            byte[] nonce = RandomNumberGenerator.GetBytes(12);
++            byte[] data = new byte[plain.Length];
++            byte[] tag = new byte[16];
++            using (var aes = new AesGcm(aesKey, tag.Length)) aes.Encrypt(nonce, plain, data, tag);
++
++            byte[] key, signature;
++            lock (clusterKey)
++            {
++                key = clusterKey.Encrypt(aesKey, RSAEncryptionPadding.OaepSHA256);
++                signature = clusterKey.SignData(Signed(key, nonce, tag, data),
++                    HashAlgorithmName.SHA256, RSASignaturePadding.Pss);
++            }
++            return JsonSerializer.Serialize(new Envelope(key, nonce, data, tag, signature));
++        }
++
++        private static byte[] Signed(byte[] key, byte[] nonce, byte[] tag, byte[] data) =>
++            [.. key, .. nonce, .. tag, .. data];
++
++        // Ném exception nếu tin bị giả mạo, bị sửa, quá cũ hoặc bị phát lại.
++        public string Open(string message)
++        {
++            Envelope e = JsonSerializer.Deserialize<Envelope>(message)!;
++            if (e.Key is null || e.Data is null || e.Signature is null || e.Nonce?.Length != 12 || e.Tag?.Length != 16)
++                throw new CryptographicException("Tin Redis sai định dạng.");
++
++            byte[] aesKey;
++            lock (clusterKey)
++            {
++                if (!clusterKey.VerifyData(Signed(e.Key, e.Nonce, e.Tag, e.Data), e.Signature,
++                    HashAlgorithmName.SHA256, RSASignaturePadding.Pss))
++                    throw new CryptographicException("Chữ ký tin Redis không hợp lệ.");
++                aesKey = clusterKey.Decrypt(e.Key, RSAEncryptionPadding.OaepSHA256);
++            }
++            byte[] plain = new byte[e.Data.Length];
++            using (var aes = new AesGcm(aesKey, e.Tag.Length)) aes.Decrypt(e.Nonce, e.Data, e.Tag, plain);
++            Content content = JsonSerializer.Deserialize<Content>(plain)!;
++
++            DateTimeOffset t = DateTimeOffset.UtcNow;
++            if ((t - content.SentAt).Duration() > MaxAge)
++                throw new CryptographicException("Tin Redis quá hạn (kiểm tra đồng hồ các server).");
++            lock (seen)
++            {
++                foreach (var old in seen.Where(p => t - p.Value > MaxAge).Select(p => p.Key).ToArray())
++                    seen.Remove(old);
++                if (!seen.TryAdd(content.Id, content.SentAt))
++                    throw new CryptographicException("Tin Redis bị phát lại.");
++            }
++            return content.Body;
++        }
++    }
++}
+diff --git a/Server/SecureChannel.cs b/Server/SecureChannel.cs
+new file mode 100644
+index 0000000..f4febef
+--- /dev/null
++++ b/Server/SecureChannel.cs
+@@ -0,0 +1,158 @@
++using System.Buffers.Binary;
++using System.Security.Authentication;
++using System.Security.Cryptography;
++using System.Text;
++
++namespace ChatProtocol
++{
++    // Lớp mã hóa Client <-> Server (dùng chung, client link file này). Giải thích: docs/MA-HOA.md
++    //   RSA-OAEP chỉ dùng MỘT lần để gửi "bí mật chung"; dữ liệu sau đó mã hóa bằng AES-256-GCM.
++    internal static class SecureChannel
++    {
++        // Nhãn gửi dạng thô để HAProxy biết chuyển tới node nào.
++        public const string AppPreface = "SECURE|A";
++        public const string MediaPreface = "SECURE|M";
++
++        public static string Fingerprint(RSA key) =>
++            Convert.ToHexString(SHA256.HashData(key.ExportSubjectPublicKeyInfo()));
++
++        public static Stream ConnectAsClient(Stream raw, string pinnedFingerprint, string preface = AppPreface)
++        {
++            string pin = pinnedFingerprint.Replace(":", "").Replace(" ", "");
++            if (pin.Length != 64)
++                throw new AuthenticationException("Chưa cấu hình CHATAPP_SERVER_KEY_SHA256.");
++
++            WriteLine(raw, preface);
++            string hello = FileFraming.ReadHeaderLine(raw, 4096) ?? "";
++            string[] parts = hello.Split('|');
++            if (parts.Length != 3 || parts[0] != "KEY")
++                throw new AuthenticationException("Server không bắt tay mã hóa.");
++
++            byte[] publicKey = Convert.FromBase64String(parts[1]);
++            byte[] serverRandom = Convert.FromBase64String(parts[2]);
++            // Chống giả mạo server: khóa công khai nhận được phải khớp dấu vân tay đã biết trước.
++            if (!string.Equals(Convert.ToHexString(SHA256.HashData(publicKey)), pin, StringComparison.OrdinalIgnoreCase))
++                throw new AuthenticationException("Khóa công khai của server không khớp (có thể bị giả mạo).");
++
++            using var rsa = RSA.Create();
++            rsa.ImportSubjectPublicKeyInfo(publicKey, out _);
++            byte[] secret = RandomNumberGenerator.GetBytes(32);
++            string reply = "SECRET|" + Convert.ToBase64String(rsa.Encrypt(secret, RSAEncryptionPadding.OaepSHA256));
++            WriteLine(raw, reply);
++
++            var (toServer, toClient) = DeriveKeys(secret, serverRandom, preface, hello, reply);
++            return new SecureStream(raw, sendKey: toServer, receiveKey: toClient);
++        }
++
++        // Gọi sau khi server đã đọc dòng preface.
++        public static Stream AcceptAsServer(Stream raw, RSA privateKey, string preface)
++        {
++            byte[] serverRandom = RandomNumberGenerator.GetBytes(32); // mới mỗi kết nối: chống phát lại
++            string hello = "KEY|" + Convert.ToBase64String(privateKey.ExportSubjectPublicKeyInfo()) +
++                           "|" + Convert.ToBase64String(serverRandom);
++            WriteLine(raw, hello);
++
++            string reply = FileFraming.ReadHeaderLine(raw, 4096) ?? "";
++            if (!reply.StartsWith("SECRET|", StringComparison.Ordinal))
++                throw new AuthenticationException("Client không bắt tay mã hóa.");
++            byte[] secret;
++            lock (privateKey)
++                secret = privateKey.Decrypt(Convert.FromBase64String(reply[7..]), RSAEncryptionPadding.OaepSHA256);
++
++            var (toServer, toClient) = DeriveKeys(secret, serverRandom, preface, hello, reply);
++            return new SecureStream(raw, sendKey: toClient, receiveKey: toServer);
++        }
++
++        // HKDF: từ 1 bí mật tạo 2 khóa AES, mỗi chiều một khóa. Trộn cả nội dung bắt tay
++        // nên nếu ai sửa dù 1 ký tự lúc bắt tay thì hai bên ra khóa khác nhau.
++        private static (byte[], byte[]) DeriveKeys(byte[] secret, byte[] salt, params string[] transcript)
++        {
++            byte[] info = SHA256.HashData(Encoding.UTF8.GetBytes(string.Join("\n", transcript)));
++            byte[] keys = HKDF.DeriveKey(HashAlgorithmName.SHA256, secret, 64, salt, info);
++            return (keys[..32], keys[32..]);
++        }
++
++        private static void WriteLine(Stream s, string line) => s.Write(Encoding.UTF8.GetBytes(line + "\n"));
++    }
++
++    // Bọc một Stream: mọi byte ghi vào được mã hóa, mọi byte đọc ra được giải mã.
++    // Gói tin: [4 byte độ dài][bản mã][16 byte tag]. Nonce = số thứ tự gói, không gửi đi,
++    // nên gói bị sửa, lặp lại, đảo thứ tự hay bị bỏ bớt đều làm giải mã thất bại.
++    internal sealed class SecureStream(Stream inner, byte[] sendKey, byte[] receiveKey) : Stream
++    {
++        private const int MaxRecord = 16 * 1024;
++        private const int TagSize = 16;
++        private readonly AesGcm sender = new(sendKey, TagSize);
++        private readonly AesGcm receiver = new(receiveKey, TagSize);
++        private readonly object writeLock = new();
++        private ulong sendCount, receiveCount;
++        private byte[] pending = [];
++        private int offset;
++
++        private static byte[] Nonce(ulong count)
++        {
++            byte[] nonce = new byte[12];
++            BinaryPrimitives.WriteUInt64BigEndian(nonce.AsSpan(4), count);
++            return nonce;
++        }
++
++        public override void Write(byte[] buffer, int start, int count) => Write(buffer.AsSpan(start, count));
++
++        public override void Write(ReadOnlySpan<byte> data)
++        {
++            lock (writeLock)
++            {
++                while (data.Length > 0)
++                {
++                    int size = Math.Min(data.Length, MaxRecord);
++                    byte[] record = new byte[4 + size + TagSize];
++                    BinaryPrimitives.WriteInt32BigEndian(record, size);
++                    sender.Encrypt(Nonce(sendCount++), data[..size], record.AsSpan(4, size),
++                        record.AsSpan(4 + size), record.AsSpan(0, 4));
++                    inner.Write(record);
++                    data = data[size..];
++                }
++            }
++        }
++
++        public override int Read(byte[] buffer, int start, int count) => Read(buffer.AsSpan(start, count));
++
++        public override int Read(Span<byte> destination)
++        {
++            if (destination.Length == 0) return 0;
++            if (offset == pending.Length && !ReadRecord()) return 0;
++            int n = Math.Min(destination.Length, pending.Length - offset);
++            pending.AsSpan(offset, n).CopyTo(destination);
++            offset += n;
++            return n;
++        }
++
++        private bool ReadRecord()
++        {
++            byte[] header = new byte[4];
++            int got = inner.ReadAtLeast(header, 4, throwOnEndOfStream: false);
++            if (got == 0) return false;
++            if (got < 4) throw new EndOfStreamException("Gói mã hóa bị cắt ngang.");
++
++            int size = BinaryPrimitives.ReadInt32BigEndian(header);
++            if (size <= 0 || size > MaxRecord) throw new InvalidDataException("Độ dài gói mã hóa sai.");
++            byte[] body = new byte[size + TagSize];
++            inner.ReadExactly(body);
++
++            byte[] plain = new byte[size];
++            receiver.Decrypt(Nonce(receiveCount++), body.AsSpan(0, size), body.AsSpan(size), plain, header);
++            pending = plain;
++            offset = 0;
++            return true;
++        }
++
++        public override void Flush() => inner.Flush();
++        public override bool CanRead => true;
++        public override bool CanWrite => true;
++        public override bool CanSeek => false;
++        public override long Length => throw new NotSupportedException();
++        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
++        public override long Seek(long o, SeekOrigin origin) => throw new NotSupportedException();
++        public override void SetLength(long value) => throw new NotSupportedException();
++    }
++}
+diff --git a/Server/Server.Cluster.cs b/Server/Server.Cluster.cs
+index 50a2152..38c3674 100644
+--- a/Server/Server.Cluster.cs
++++ b/Server/Server.Cluster.cs
+@@ -50,7 +50,7 @@ namespace Server
+             {
+                 try
+                 {
+-                    Bus? bus = JsonSerializer.Deserialize<Bus>(message.Message.ToString());
++                    Bus? bus = JsonSerializer.Deserialize<Bus>(secureBus!.Open(message.Message.ToString()));
+                     if (bus != null) OnBus(bus);
+                 }
+                 catch (Exception ex) { AddMessage("Lỗi xử lý tin từ Redis: " + ex.Message); }
+@@ -72,7 +72,7 @@ namespace Server
+             if (redis == null) return false;
+             try
+             {
+-                redis.GetSubscriber().Publish(BusChannel, JsonSerializer.Serialize(bus));
++                redis.GetSubscriber().Publish(BusChannel, secureBus!.Seal(JsonSerializer.Serialize(bus)));
+                 return true;
+             }
+             catch (Exception ex) when (ex is RedisException or TimeoutException or ObjectDisposedException)
+diff --git a/Server/Server.Keys.cs b/Server/Server.Keys.cs
+new file mode 100644
+index 0000000..d1abdd9
+--- /dev/null
++++ b/Server/Server.Keys.cs
+@@ -0,0 +1,43 @@
++using ChatProtocol;
++using System.Security.Cryptography;
++
++namespace Server
++{
++    public partial class Server
++    {
++        private RSA? serverKey;   // Client <-> Server
++        private SecureBus? secureBus; // Server <-> Redis
++
++        private void LoadKeys()
++        {
++            bool cluster = !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("CHATAPP_REDIS"));
++            string? path = Environment.GetEnvironmentVariable("CHATAPP_SERVER_KEY");
++            if (string.IsNullOrWhiteSpace(path))
++            {
++                // Nhiều server phải dùng chung một khóa, nên chỉ tự tạo khi chạy một server.
++                if (cluster) throw new InvalidOperationException("Chạy cụm cần CHATAPP_SERVER_KEY.");
++                path = Path.Combine(AppContext.BaseDirectory, "server-key.pem");
++                if (!File.Exists(path))
++                {
++                    using var created = RSA.Create(2048);
++                    File.WriteAllText(path, created.ExportPkcs8PrivateKeyPem());
++                }
++            }
++            serverKey = ReadKey(path);
++            AddMessage("Đặt trên máy client: CHATAPP_SERVER_KEY_SHA256=" + SecureChannel.Fingerprint(serverKey));
++
++            if (!cluster) return;
++            string busPath = Environment.GetEnvironmentVariable("CHATAPP_BUS_KEY")
++                ?? throw new InvalidOperationException("Chạy cụm cần CHATAPP_BUS_KEY.");
++            secureBus = new SecureBus(ReadKey(busPath));
++        }
++
++        private static RSA ReadKey(string path)
++        {
++            var rsa = RSA.Create();
++            rsa.ImportFromPem(File.ReadAllText(path));
++            if (rsa.KeySize < 2048) throw new InvalidOperationException("Khóa RSA phải từ 2048 bit.");
++            return rsa;
++        }
++    }
++}
+diff --git a/Server/Server.cs b/Server/Server.cs
+index 3cb43eb..02e7e14 100644
+--- a/Server/Server.cs
++++ b/Server/Server.cs
+@@ -89,6 +89,7 @@ namespace Server
+             Directory.CreateDirectory(UploadsDir);
+             EnsureChatTables();
+             EnsureGroupTables();
++            LoadKeys();
+ 
+             server = new Socket(AddressFamily.InterNetwork,
+                 SocketType.Stream, ProtocolType.Tcp);
+@@ -123,14 +124,21 @@ namespace Server
+             ChatSession? session = null;
+             try
+             {
+-                var stream = new NetworkStream(client, ownsSocket: false);
++                Stream stream = new NetworkStream(client, ownsSocket: false);
++                client.ReceiveTimeout = 15_000; // giới hạn thời gian bắt tay
+                 // Đọc dòng đầu trước khi tạo StreamReader để byte thô của file không bị đọc lố vào buffer.
+                 string firstLine = FileFraming.ReadHeaderLine(stream) ?? "";
+                 if (firstLine == "PASSWORD_RESET_TLS")
+                 {
+-                    HandlePasswordResetTls(client, stream);
++                    HandlePasswordResetTls(client, stream); // đã có TLS riêng
+                     return;
+                 }
++                // Không nhận lệnh thô nữa: mọi kết nối còn lại phải qua lớp mã hóa.
++                if (firstLine is not (SecureChannel.AppPreface or SecureChannel.MediaPreface))
++                    return;
++                stream = SecureChannel.AcceptAsServer(stream, serverKey!, firstLine);
++                firstLine = FileFraming.ReadHeaderLine(stream) ?? "";
++                client.ReceiveTimeout = 0;
+                 using var reader = new StreamReader(stream, Encoding.UTF8, false, 1024, leaveOpen: true);
+                 using var writer = new StreamWriter(stream, new UTF8Encoding(false)) { AutoFlush = true };
+ 
+diff --git a/deploy/docker-compose.yml b/deploy/docker-compose.yml
+index 9e25ede..71e9fce 100644
+--- a/deploy/docker-compose.yml
++++ b/deploy/docker-compose.yml
+@@ -3,6 +3,7 @@ x-server: &server
+   env_file: .env
+   volumes:
+     - uploads:/app/uploads
++    - ./certs:/certs:ro
+   extra_hosts:
+     - "host.docker.internal:host-gateway" # DB chạy trên máy host
+   depends_on: [redis]
+@@ -16,12 +17,16 @@ services:
+       dockerfile: deploy/Dockerfile
+     environment:
+       CHATAPP_REDIS: redis:6379,abortConnect=false
++      CHATAPP_SERVER_KEY: /certs/server.pem
++      CHATAPP_BUS_KEY: /certs/bus.pem
+   media: # cuộc gọi và chia sẻ màn hình, chỉ chạy 1
+     <<: *server
+     pull_policy: never # dùng image do app build
+     environment:
+       CHATAPP_REDIS: redis:6379,abortConnect=false
+       CHATAPP_ROLE: media
++      CHATAPP_SERVER_KEY: /certs/server.pem
++      CHATAPP_BUS_KEY: /certs/bus.pem
+       CHATAPP_RESET_CERT_PATH: /certs/reset.pfx
+     volumes:
+       - uploads:/app/uploads
+diff --git a/deploy/haproxy.cfg b/deploy/haproxy.cfg
+index 497f708..b2844cc 100644
+--- a/deploy/haproxy.cfg
++++ b/deploy/haproxy.cfg
+@@ -15,8 +15,8 @@ defaults
+ frontend chat
+     bind :9999
+     tcp-request inspect-delay 5s
+-    tcp-request content accept if { req.len ge 7 }
+-    use_backend media if { req.payload(0,7) -m str "SCREEN|" }
++    tcp-request content accept if { req.len ge 8 }
++    use_backend media if { req.payload(0,8) -m str "SECURE|M" }
+     # OTP quên mật khẩu nằm trong RAM nên cũng phải về đúng một node.
+     use_backend media if { req.payload(0,7) -m str "PASSWOR" }
+     default_backend app
+diff --git a/deploy/up.sh b/deploy/up.sh
+index 5410174..fb07fb4 100755
+--- a/deploy/up.sh
++++ b/deploy/up.sh
+@@ -1,6 +1,8 @@
+ #!/usr/bin/env bash
+ # Chạy cụm server. Cách dùng: ./up.sh [số app server, mặc định 3]
+ set -euo pipefail
++# Git Bash hay đổi "/CN=..." thành đường dẫn Windows; dòng này ngăn việc đó.
++export MSYS2_ARG_CONV_EXCL='/CN='
+ cd "$(dirname "$0")"
+ replicas=${1:-3}
+ docker=(docker)
+@@ -37,6 +39,12 @@ if [ ! -f certs/reset.pfx ]; then
+     printf "CHATAPP_RESET_CERT_PASSWORD='%s'\n" "$pfx" >> .env
+ fi
+ 
++# Khóa RSA: server.pem cho Client <-> Server, bus.pem cho Server <-> Redis. Tạo một lần.
++for name in server bus; do
++    [ -f "certs/$name.pem" ] ||
++        (umask 077; openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "certs/$name.pem" 2>/dev/null)
++done
++
+ profile=()
+ if grep -q '^SA_PASSWORD=' .env; then
+     profile=(--profile db)
+@@ -47,4 +55,5 @@ fi
+ "${docker[@]}" compose "${profile[@]}" up -d --build --scale app="$replicas"
+ "${docker[@]}" compose "${profile[@]}" ps
+ echo "Đặt trên máy chạy client:"
++echo "CHATAPP_SERVER_KEY_SHA256=$(openssl pkey -in certs/server.pem -pubout -outform der | sha256sum | cut -c1-64)"
+ echo "CHATAPP_RESET_CERT_SHA256=$(openssl x509 -in certs/cert.pem -outform der | sha256sum | cut -c1-64)"
+diff --git a/docs/MA-HOA.md b/docs/MA-HOA.md
+new file mode 100644
+index 0000000..07a9a9b
+--- /dev/null
++++ b/docs/MA-HOA.md
+@@ -0,0 +1,53 @@
++# Mã hóa trong đồ án
++
++## Ý tưởng dễ hiểu
++- **RSA**: một ổ khóa (khóa công khai, ai cũng được cầm) và một chìa (khóa riêng, chỉ server giữ).
++  RSA chậm và chỉ mã hóa được dữ liệu ngắn.
++- **AES-GCM**: một chìa dùng chung, rất nhanh, kèm "tem niêm phong" (tag) để phát hiện bị sửa.
++- **Mã hóa lai**: dùng RSA để gửi chìa AES, dùng AES để mã hóa dữ liệu.
++
++## 1. Client <-> Server (`Server/SecureChannel.cs`)
++1. Client gửi nhãn `SECURE|A` (hoặc `SECURE|M` cho chia sẻ màn hình, để HAProxy định tuyến).
++2. Server gửi `KEY|khóa công khai|số ngẫu nhiên`.
++3. Client so **dấu vân tay** (SHA-256) của khóa với `CHATAPP_SERVER_KEY_SHA256`. Sai thì ngắt.
++4. Client tạo bí mật 32 byte, khóa bằng **RSA-OAEP**, gửi `SECRET|...`.
++5. Hai bên dùng **HKDF** tạo 2 khóa AES-256 (mỗi chiều một khóa). Từ đây mọi byte đều mã hóa.
++
++Phục hồi mật khẩu vẫn dùng TLS có sẵn.
++
++## 2. Server <-> Redis (`Server/SecureBus.cs`)
++Mỗi tin là một phong bì:
++- Nội dung khóa bằng khóa AES mới tạo.
++- Khóa AES được khóa bằng **RSA-OAEP** (khóa cụm).
++- Cả phong bì được ký bằng **RSA-PSS**: người không có khóa riêng không giả được lệnh (ví dụ `kick`).
++- Có mã tin và thời gian: tin cũ hơn 30 giây hoặc gửi lại bị từ chối. Đồng hồ các server phải khớp.
++
++## Cấu hình
++| Biến | Nơi đặt | Ý nghĩa |
++|---|---|---|
++| `CHATAPP_SERVER_KEY` | server | file PEM khóa riêng (chạy 1 server: tự tạo nếu bỏ trống) |
++| `CHATAPP_BUS_KEY` | server chạy cụm | file PEM khóa cụm, giống nhau trên mọi server |
++| `CHATAPP_SERVER_KEY_SHA256` | client | dấu vân tay, server in ra lúc khởi động |
++
++`deploy/up.sh` tự tạo khóa. Không commit file `.pem`.
++Server và client phải cập nhật cùng lúc (bản cũ không kết nối được).
++
++## Giới hạn (nên nói khi bảo vệ)
++- Âm thanh cuộc gọi (UDP cổng 10000) **chưa mã hóa**.
++- Chưa có forward secrecy: lộ khóa riêng server thì giải mã được lưu lượng đã ghi lại. TLS 1.3 có.
++- Đây là giao thức tự viết để học; sản phẩm thật nên dùng TLS (`SslStream`).
++- Đây không phải mã hóa đầu cuối: server vẫn đọc được tin nhắn, DB lưu bản rõ.
++- Mã hóa nội dung trên Redis, chưa đặt mật khẩu/TLS cho kết nối Redis; Redis không nên mở ra Internet.
++
++## Chạy bằng Git Bash trên Windows
++```bash
++git apply ma-hoa-gitbash.patch
++sed -i 's/\r$//' deploy/*.sh deploy/haproxy.cfg
++
++# Cửa sổ 1: server (giữ CHATAPP_SQL_CONNECTION như bạn đang dùng)
++dotnet run --project Server/Server.csproj
++
++# Cửa sổ 2: client, dán dấu vân tay server in ra
++export CHATAPP_SERVER_KEY_SHA256=...
++dotnet run --project SampleChatApp/SampleChatApp/SampleChatApp.csproj
++```
