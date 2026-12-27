@@ -522,7 +522,7 @@ namespace SampleChatApp
                     SocketType.Stream, ProtocolType.Tcp);
                 socket.Connect(ServerApi.Host, ServerApi.Port);
                 chatSocket = socket;
-                var stream = new NetworkStream(socket, ownsSocket: false);
+                Stream stream = ServerApi.Secure(new NetworkStream(socket, ownsSocket: false));
                 chatReader = new StreamReader(stream, Encoding.UTF8, false, 1024, leaveOpen: true);
                 chatWriter = new StreamWriter(stream, new UTF8Encoding(false)) { AutoFlush = true };
                 SendServerCommand("AUTH|" + ServerApi.EncodePayload(new CredentialsPayload

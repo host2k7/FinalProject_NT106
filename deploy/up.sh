@@ -37,6 +37,12 @@ if [ ! -f certs/reset.pfx ]; then
     printf "CHATAPP_RESET_CERT_PASSWORD='%s'\n" "$pfx" >> .env
 fi
 
+# Khóa RSA: server.pem cho Client <-> Server, bus.pem cho Server <-> Redis. Tạo một lần.
+for name in server bus; do
+    [ -f "certs/$name.pem" ] ||
+        (umask 077; openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "certs/$name.pem" 2>/dev/null)
+done
+
 profile=()
 if grep -q '^SA_PASSWORD=' .env; then
     profile=(--profile db)
@@ -47,4 +53,5 @@ fi
 "${docker[@]}" compose "${profile[@]}" up -d --build --scale app="$replicas"
 "${docker[@]}" compose "${profile[@]}" ps
 echo "Đặt trên máy chạy client:"
+echo "CHATAPP_SERVER_KEY_SHA256=$(openssl pkey -in certs/server.pem -pubout -outform der | sha256sum | cut -c1-64)"
 echo "CHATAPP_RESET_CERT_SHA256=$(openssl x509 -in certs/cert.pem -outform der | sha256sum | cut -c1-64)"

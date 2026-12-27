@@ -11,3 +11,8 @@
 
 # Test results
 [Tt]est[Rr]esults/
+
+# Khóa bí mật
+*.pem
+*.pfx
+deploy/certs/

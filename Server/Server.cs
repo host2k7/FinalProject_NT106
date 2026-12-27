@@ -89,6 +89,7 @@ namespace Server
             Directory.CreateDirectory(UploadsDir);
             EnsureChatTables();
             EnsureGroupTables();
+            LoadKeys();
 
             server = new Socket(AddressFamily.InterNetwork,
                 SocketType.Stream, ProtocolType.Tcp);
@@ -123,14 +124,21 @@ namespace Server
             ChatSession? session = null;
             try
             {
-                var stream = new NetworkStream(client, ownsSocket: false);
+                Stream stream = new NetworkStream(client, ownsSocket: false);
+                client.ReceiveTimeout = 15_000; // giới hạn thời gian bắt tay
                 // Đọc dòng đầu trước khi tạo StreamReader để byte thô của file không bị đọc lố vào buffer.
                 string firstLine = FileFraming.ReadHeaderLine(stream) ?? "";
                 if (firstLine == "PASSWORD_RESET_TLS")
                 {
-                    HandlePasswordResetTls(client, stream);
+                    HandlePasswordResetTls(client, stream); // đã có TLS riêng
                     return;
                 }
+                // Không nhận lệnh thô nữa: mọi kết nối còn lại phải qua lớp mã hóa.
+                if (firstLine is not (SecureChannel.AppPreface or SecureChannel.MediaPreface))
+                    return;
+                stream = SecureChannel.AcceptAsServer(stream, serverKey!, firstLine);
+                firstLine = FileFraming.ReadHeaderLine(stream) ?? "";
+                client.ReceiveTimeout = 0;
                 using var reader = new StreamReader(stream, Encoding.UTF8, false, 1024, leaveOpen: true);
                 using var writer = new StreamWriter(stream, new UTF8Encoding(false)) { AutoFlush = true };
 

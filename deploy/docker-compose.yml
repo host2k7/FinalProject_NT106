@@ -3,6 +3,7 @@ x-server: &server
   env_file: .env
   volumes:
     - uploads:/app/uploads
+    - ./certs:/certs:ro
   extra_hosts:
     - "host.docker.internal:host-gateway" # DB chạy trên máy host
   depends_on: [redis]
@@ -16,12 +17,16 @@ services:
       dockerfile: deploy/Dockerfile
     environment:
       CHATAPP_REDIS: redis:6379,abortConnect=false
+      CHATAPP_SERVER_KEY: /certs/server.pem
+      CHATAPP_BUS_KEY: /certs/bus.pem
   media: # cuộc gọi và chia sẻ màn hình, chỉ chạy 1
     <<: *server
     pull_policy: never # dùng image do app build
     environment:
       CHATAPP_REDIS: redis:6379,abortConnect=false
       CHATAPP_ROLE: media
+      CHATAPP_SERVER_KEY: /certs/server.pem
+      CHATAPP_BUS_KEY: /certs/bus.pem
       CHATAPP_RESET_CERT_PATH: /certs/reset.pfx
     volumes:
       - uploads:/app/uploads

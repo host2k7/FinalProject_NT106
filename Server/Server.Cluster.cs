@@ -50,7 +50,7 @@ namespace Server
             {
                 try
                 {
-                    Bus? bus = JsonSerializer.Deserialize<Bus>(message.Message.ToString());
+                    Bus? bus = JsonSerializer.Deserialize<Bus>(secureBus!.Open(message.Message.ToString()));
                     if (bus != null) OnBus(bus);
                 }
                 catch (Exception ex) { AddMessage("Lỗi xử lý tin từ Redis: " + ex.Message); }
@@ -72,7 +72,7 @@ namespace Server
             if (redis == null) return false;
             try
             {
-                redis.GetSubscriber().Publish(BusChannel, JsonSerializer.Serialize(bus));
+                redis.GetSubscriber().Publish(BusChannel, secureBus!.Seal(JsonSerializer.Serialize(bus)));
                 return true;
             }
             catch (Exception ex) when (ex is RedisException or TimeoutException or ObjectDisposedException)

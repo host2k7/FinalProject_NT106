@@ -13,7 +13,8 @@ internal static class PasswordResetApi
 {
     internal static string Send(string command, object payload)
     {
-        string fingerprint = "41768c44514ea0e1948822d9ffe6065c219b9484d36fe93bdd6364f996a52868";
+        string fingerprint = (Environment.GetEnvironmentVariable("CHATAPP_RESET_CERT_SHA256") ?? "")
+            .Replace(":", "").Replace(" ", "").Trim();
         byte[] pin;
         try { pin = Convert.FromHexString(fingerprint); }
         catch (FormatException) { return "ERR|CLIENT_CERT_NOT_CONFIGURED"; }

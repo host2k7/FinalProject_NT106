@@ -205,8 +205,14 @@ namespace SampleChatApp
     // IP server: đặt biến môi trường CHATAPP_HOST (vd IP public của máy ảo), mặc định chạy local.
     internal static class ServerApi
     {
-        internal static readonly string Host = "20.2.210.4";
+        internal static readonly string Host =
+            Environment.GetEnvironmentVariable("CHATAPP_HOST") is { Length: > 0 } h ? h : "127.0.0.1";
         internal const int Port = 9999;
+
+        // Bắt tay RSA rồi trả về stream tự mã hóa/giải mã (Server/SecureChannel.cs).
+        internal static Stream Secure(Stream raw, string preface = SecureChannel.AppPreface) =>
+            SecureChannel.ConnectAsClient(raw,
+                Environment.GetEnvironmentVariable("CHATAPP_SERVER_KEY_SHA256") ?? "", preface);
 
         // Kết nối riêng: header FILE_UP -> chờ READY -> gửi byte thô -> trả dòng kết quả của server.
         internal static string UploadFile(CredentialsPayload creds, int conversationId, string path, IProgress<long>? progress)
@@ -214,7 +220,7 @@ namespace SampleChatApp
             var info = new FileInfo(path);
             using var client = new TcpClient();
             client.Connect(Host, Port);
-            using NetworkStream stream = client.GetStream();
+            using Stream stream = Secure(client.GetStream());
 
             WriteRawLine(stream, "FILE_UP|" + EncodePayload(new FileUploadPayload
             {
@@ -237,7 +243,7 @@ namespace SampleChatApp
         {
             using var client = new TcpClient();
             client.Connect(Host, Port);
-            using NetworkStream stream = client.GetStream();
+            using Stream stream = Secure(client.GetStream());
 
             WriteRawLine(stream, "FILE_GET|" + EncodePayload(new FileDownloadPayload
             {
@@ -276,7 +282,7 @@ namespace SampleChatApp
         {
             using var client = new TcpClient();
             client.Connect(Host, Port);
-            using NetworkStream stream = client.GetStream();
+            using Stream stream = Secure(client.GetStream());
             using var reader = new StreamReader(stream, Encoding.UTF8, false, 1024, leaveOpen: true);
             using var writer = new StreamWriter(stream, new UTF8Encoding(false)) { AutoFlush = true };
 

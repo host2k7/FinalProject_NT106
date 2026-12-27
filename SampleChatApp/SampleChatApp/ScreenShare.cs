@@ -11,7 +11,7 @@ namespace SampleChatApp
     internal sealed class ScreenConnection : IDisposable
     {
         private readonly TcpClient client;
-        public NetworkStream Stream { get; }
+        public Stream Stream { get; }
         public string Response { get; }
 
         private sealed class ScreenPayload : CredentialsPayload
@@ -20,10 +20,10 @@ namespace SampleChatApp
             public string Role { get; set; } = "";
         }
 
-        private ScreenConnection(TcpClient client, string response)
+        private ScreenConnection(TcpClient client, Stream stream, string response)
         {
             this.client = client;
-            Stream = client.GetStream();
+            Stream = stream;
             Response = response;
         }
 
@@ -34,14 +34,14 @@ namespace SampleChatApp
             try
             {
                 client.Connect(ServerApi.Host, ServerApi.Port);
-                NetworkStream stream = client.GetStream();
+                Stream stream = ServerApi.Secure(client.GetStream(), SecureChannel.MediaPreface);
                 string line = "SCREEN|" + ServerApi.EncodePayload(new ScreenPayload
                 {
                     Email = creds.Email, Password = creds.Password,
                     ConversationId = conversationId, Role = role
                 }) + "\n";
                 stream.Write(Encoding.UTF8.GetBytes(line));
-                return new ScreenConnection(client, FileFraming.ReadHeaderLine(stream) ?? "ERR|NO_RESPONSE");
+                return new ScreenConnection(client, stream, FileFraming.ReadHeaderLine(stream) ?? "ERR|NO_RESPONSE");
             }
             catch
             {
