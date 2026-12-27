@@ -14,6 +14,16 @@ namespace SampleChatApp
         {
             InitializeComponent();
             ApplyStyle();
+            forpasslink.LinkClicked += (_, _) =>
+            {
+                using var dialog = new ForgotPasswordForm(emailtxtbox.Text.Trim());
+                if (dialog.ShowDialog(this) == DialogResult.OK)
+                {
+                    emailtxtbox.Text = dialog.AccountEmail;
+                    passtxtbox.Clear();
+                    passtxtbox.Focus();
+                }
+            };
         }
 
         private void ApplyStyle()
@@ -196,7 +206,7 @@ namespace SampleChatApp
     internal static class ServerApi
     {
         internal static readonly string Host =
-            Environment.GetEnvironmentVariable("20.239.126.169") is { Length: > 0 } h ? h : "20.239.126.169";
+            Environment.GetEnvironmentVariable("CHATAPP_HOST") is { Length: > 0 } h ? h : "127.0.0.1";
         internal const int Port = 9999;
 
         // Kết nối riêng: header FILE_UP -> chờ READY -> gửi byte thô -> trả dòng kết quả của server.
